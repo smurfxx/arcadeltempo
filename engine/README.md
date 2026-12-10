@@ -88,10 +88,9 @@ Prove (`aotvm`):
 
 - VM: avviare `main` (`0x31BD4`) con le funzioni di file, memoria, video, mouse, timer e suono sostituite da codice
   nativo;
-
 - posizione verticale della stanza sullo schermo 640×480 (ora in alto) e interfaccia sotto;
 - velocità reale delle animazioni (ora 12 fps) e quali oggetti sono visibili all'inizio;
 - illuminazione con le luci della stanza (ora una luce fissa);
 - Simon non viene ancora nascosto dagli oggetti in primo piano;
 - distinzione pavimento/ostacolo dei pannelli (ora: altezza < 50 = pavimento, ipotesi);
-- tutta la logica di gioco.
+- tutta la logica di gioco oltre a quanto sopra.
