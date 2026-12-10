@@ -8,3 +8,6 @@ __pycache__/
 *.EX_
 extracted/
 out/
+build/
+build-*/
+*.bmp

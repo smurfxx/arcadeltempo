@@ -29,6 +29,11 @@ I file del gioco vengono solo letti. L'output contiene materiale protetto da cop
 
 I formati e lo stato del reverse engineering sono descritti in [FORMATS.md](FORMATS.md).
 
+## Motore
+
+La cartella [`engine/`](engine/README.md) contiene il nuovo motore in C++17 + SDL2: per ora un visualizzatore
+di stanze che legge direttamente i file originali.
+
 ## Struttura
 
 | File | Contenuto |
