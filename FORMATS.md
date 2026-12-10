@@ -6,9 +6,9 @@ Tutti i valori sono little endian.
 
 | Stato | Formato |
 |---|---|
-| ✅ completo | TAF, compressione FA57F00D, sfondi, oggetti, effetti sonori, parlato, testi, filmati |
-| 🟡 parziale | animazioni delle stanze (5 stanze su 66 non tornano), dialoghi `IDxx` (stringhe sì, struttura no), tabelle di `DATA` diverse da stanze/oggetti/animazioni |
-| ❌ da fare | dati 3D (`xx?3D`), modello del protagonista (`HOMMO`, `INST3D`, `TEXTURES`), font, icone, cursore |
+| ✅ completo | TAF, compressione FA57F00D, sfondi, oggetti, effetti sonori, parlato, testi, filmati, modelli 3D `HOMMO`/`PALOMB` con texture |
+| 🟡 parziale | animazioni delle stanze (5 stanze su 66 non tornano), dialoghi `IDxx` (stringhe sì, struttura no), tabelle di `DATA` diverse da stanze/oggetti/animazioni, dati 3D delle stanze (camera, luci, pannelli, palette e pose sì; vertici extra delle pose con oggetto e collegamento pose → azioni no), texture di `PALOMB` |
+| ❌ da fare | `INST3D` (installatore), font, icone, cursore |
 
 ## Eseguibile
 
@@ -168,3 +168,67 @@ Il primo chunk è un'immagine intera (`80`, u16 48000, pixel).
 Con le durate intere il video coincide con l'audio entro l'1–3%. Nell'intro 15 frame hanno il bit `0x8000`
 in `time` (probabilmente attesa di sincronizzazione con l'audio): l'estrattore riscala le durate sulla
 lunghezza dell'audio.
+
+## Dati 3D
+
+Il protagonista è un modello 3D a triangoli con animazione per vertici (nessuno scheletro), disegnato
+sopra lo sfondo prerenderizzato con la camera della stanza. Il codice è in `aot/model3d.py`.
+
+### Modelli `HOMMO` e `PALOMB` (`AOT0`, loader `0x11550`)
+
+`HOMMO` è Simon (330 vertici, 104 pose, 656 facce); `PALOMB` è Simon con lo scafandro (365 vertici,
+39 pose, 692 facce).
+
+| Campo | Tipo |
+|---|---|
+| nverts, nframes | u32, u32 |
+| pose × nframes | u32 n, poi n vertici |
+| nfaces | u32 |
+| facce | u16 a, b, c, materiale |
+
+Vertice (12 byte): `i16 x, y, z` in unità modello (16 = 1 unità del mondo, y verso l'alto, piedi a 0),
+poi `i16 nx, ny, nz`, cioè la normale × 16384.
+
+### Texture (`TEXTURES`, tabella cablata in `0x10A70`)
+
+`TEXTURES` contiene 69057 byte di indici a 8 bit, senza intestazione. La tabella delle texture è
+scritta dal codice in `0x1AD40` (record da 0x14 byte: `u16 w, h, angolo; u32 ptr; u32 0; u8 flag`).
+
+| Materiale | w×h | Mappatura | Offset |
+|---|---|---|---|
+| 1 | 120×57 | cilindrica (testa, 6 fotogrammi di labiale consecutivi) | 0 |
+| 5 | 82×51 | planare | 41040 |
+| 7 | 80×63 | planare | 45222 |
+| 0 | 52×57 | planare Z | 50262 |
+| 8 | 51×127 | planare | 53226 |
+| 4 | 93×92 | cilindrica | 59703 |
+| 11 | 42×19 | planare | 68259 |
+
+Le UV non sono nei file. Le calcola `0x27D20` all'avvio, sulla posa 0, per ogni materiale:
+
+- v = (h−1)·(ymax−y)/(ymax−ymin), con il bounding box dei vertici di quel materiale;
+- se `flag & 0xFE` vale 4 (cilindrica): u = (w−1)·(atan2(x, z) + angolo) / 2π;
+- se vale 2 (planare X): u = (w−1)·(xmax−x)/(xmax−xmin);
+- altrimenti (planare Z): u = (w−1)·(zmax−z)/(zmax−zmin).
+
+Il risultato va in `0x369A0` (12 byte per faccia: u,v × 3). Le facce di materiali senza texture
+usano una rampa di colore piatta (`0x22554`).
+
+### Dati della stanza (`xxy3D`, `xxy3D1`, … in `AOT31`–`AOT34`, loader `0x2BBB0`)
+
+Le parti si concatenano come per gli oggetti. L'archivio è `AOT3` + `'1' + (cifra−1)/2`.
+
+| Campo | Tipo |
+|---|---|
+| camera | 13 × i32: posizione (16.16), matrice 3×3 (/512, righe = assi), focale (16.16, ≈774) |
+| nlights + luci | u32, poi 28 byte ciascuna: posizione (16.16), direzione (/16384), valore |
+| limiti | 6 × f32: xmin, xmax, ymin, ymax, zmin, zmax |
+| npanels + pannelli | u32, poi 10 × f32 ciascuno: 4 angoli (x, z), ymin, ymax (pavimento/ostacoli) |
+| rampe piatte (opz.) | u16[20][362] RGB555: colore di ogni materiale senza texture, dal chiaro allo scuro |
+| palette texture (opz.) | u16[256][91] RGB555: indice del texel × livello di luce |
+| pose d'azione | fino alla fine: u32 n, n vertici; se n ≠ vertici del modello, u32 m e m facce extra |
+
+Proiezione: c = R·(p − pos); x = 320 + f·cx/cz, y = 150 + f·cy/cz (per le stanze larghe 1280 il centro
+è 640). Tutte le 79 stanze si leggono fino all'ultimo byte. `1AA` usa `PALOMB` (365 vertici);
+le altre `HOMMO`. Le pose con n ≠ 330 sembrano contenere il personaggio più un oggetto che tiene in mano (da verificare).
+Le stanze piccole (`00A`, `12B`, …) non hanno rampe, palette né pose.

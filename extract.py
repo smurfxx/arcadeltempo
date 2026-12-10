@@ -15,6 +15,8 @@ PARTS (comma separated, default: all):
     db       raw game database tables (DATA)
     movies   full-motion videos (.AN + .PCM): MP4 if ffmpeg is on PATH,
              otherwise PNG frames + WAV + timing.json
+    models   3D characters HOMMO / PALOMB: OBJ per animation frame + MTL + textures
+    rooms3d  per-room 3D data (camera, lights, bounds, walk panels) as JSON
 
 The game files are only read; nothing in GAME_DIR is modified.
 """
@@ -29,14 +31,16 @@ import sys
 from pathlib import Path
 
 from aot import db as dbmod
+from aot import model3d
 from aot.audio import SpeechBank, write_wav
 from aot.fastfood import is_packed, unpack
 from aot.gfx import ROOM_W, SpriteStream, raw_image
 from aot.movie import PCM_RATE, Movie
 from aot.taf import TafArchive
 
-ALL_PARTS = ["raw", "screens", "rooms", "objects", "anims", "sounds", "speech", "texts", "db", "movies"]
+ALL_PARTS = ["raw", "screens", "rooms", "objects", "anims", "sounds", "speech", "texts", "db", "movies", "models", "rooms3d"]
 
+ROOM3D_ARCHIVES = ["AOT31", "AOT32", "AOT33", "AOT34"]
 ROOM_ARCHIVES = ["AOT1", "AOT2", "AOT3", "AOT4", "AOT5", "AOT6", "AOT7", "AOT8"]
 SCREENS_640x480 = {614400}
 
@@ -327,6 +331,118 @@ def do_movies(game: Game, out: Path, _args) -> None:
         log(f"  {name}: {len(movie.control)} frames, {starts[-1]:.1f}s")
 
 
+def room3d_blob(game: Game, room: str) -> bytes:
+    parts = []
+    first = game.find(f"{room}3D", ROOM3D_ARCHIVES)
+    if first is not None:
+        parts.append(first)
+    for i in range(1, 20):
+        part = game.find(f"{room}3D{i}", ROOM3D_ARCHIVES)
+        if part is None:
+            break
+        parts.append(part)
+    return b"".join(parts)
+
+
+def room3d_names(game: Game) -> list[str]:
+    names = set()
+    for arc in ROOM3D_ARCHIVES:
+        for e in game.archives.get(arc, []):
+            m = re.fullmatch(r"([0-9A-F]{2}[A-Z])3D\d*", e.name)
+            if m:
+                names.add(m.group(1))
+    return sorted(names)
+
+
+def write_obj(path: Path, verts, faces, uvs, mtl: str | None, tex_size) -> None:
+    lines = [f"mtllib {mtl}"] if mtl else []
+    for x, y, z, nx, ny, nz in verts:
+        lines.append(f"v {x * model3d.MODEL_SCALE:.4f} {y * model3d.MODEL_SCALE:.4f} {z * model3d.MODEL_SCALE:.4f}")
+    for x, y, z, nx, ny, nz in verts:
+        lines.append(f"vn {nx / 16384:.4f} {ny / 16384:.4f} {nz / 16384:.4f}")
+    cur = None
+    for fi, (a, b, c, m) in enumerate(faces):
+        if m != cur:
+            lines.append(f"usemtl mat{m}")
+            cur = m
+        if uvs is not None and m in tex_size:
+            w, h = tex_size[m]
+            idx = []
+            for k, v in enumerate((a, b, c)):
+                u, t = uvs[fi, k]
+                lines.append(f"vt {u / w:.5f} {1 - t / h:.5f}")
+                idx.append(f"{v + 1}/-{3 - k}/{v + 1}")
+            lines.append("f " + " ".join(idx))
+        else:
+            lines.append(f"f {a + 1}//{a + 1} {b + 1}//{b + 1} {c + 1}//{c + 1}")
+    path.write_text("\n".join(lines) + "\n")
+
+
+def do_models(game: Game, out: Path, _args) -> None:
+    from PIL import Image
+    from aot.gfx import rgb555_to_rgb
+
+    # colours: the texture palette and flat ramps of a well-lit room (11A, the square)
+    ref = model3d.parse_room3d(room3d_blob(game, "11A"))
+    tex_blob = game.entry("AOT0", "TEXTURES")
+    for name in ("HOMMO", "PALOMB"):
+        data = game.entry("AOT0", name)
+        if data is None:
+            continue
+        model = model3d.parse_model(data)
+        d = out / "models" / name
+        d.mkdir(parents=True, exist_ok=True)
+        textured = name == "HOMMO"
+        uvs = model3d.compute_uvs(model) if textured else None
+        tex_size = {m: (t[0], t[1]) for m, t in model3d.HOMMO_TEXTURES.items()} if textured else {}
+        mtl = []
+        for m in sorted(set(model.faces[:, 3].tolist())):
+            mtl.append(f"newmtl mat{m}")
+            if m < len(ref.flat):
+                r, g, b = rgb555_to_rgb(ref.flat[m:m + 1, 60:61])[0, 0] / 255
+                mtl.append(f"Kd {r:.3f} {g:.3f} {b:.3f}")
+            if m in tex_size:
+                idx = model3d.texture_indices(tex_blob, m)
+                Image.fromarray(rgb555_to_rgb(ref.shade[idx, 30])).save(d / f"tex{m}.png")
+                mtl.append(f"map_Kd tex{m}.png")
+        if textured:  # the six lip-sync frames of the head texture
+            for f in range(model3d.HEAD_FRAMES):
+                idx = model3d.texture_indices(tex_blob, 1, f)
+                Image.fromarray(rgb555_to_rgb(ref.shade[idx, 30])).save(d / f"head_{f}.png")
+        (d / f"{name}.mtl").write_text("\n".join(mtl) + "\n")
+        fd = d / "frames"
+        fd.mkdir(exist_ok=True)
+        for i, verts in enumerate(model.frames):
+            write_obj(fd / f"{i:03d}.obj", verts.tolist(), model.faces.tolist(), uvs, f"../{name}.mtl", tex_size)
+        log(f"  {name}: {model.nverts} vertices, {len(model.faces)} faces, {len(model.frames)} frames")
+
+
+def do_rooms3d(game: Game, out: Path, _args) -> None:
+    from PIL import Image
+    from aot.gfx import rgb555_to_rgb
+
+    d = out / "rooms3d"
+    d.mkdir(parents=True, exist_ok=True)
+    n = 0
+    for room in room3d_names(game):
+        r = model3d.parse_room3d(room3d_blob(game, room))
+        info = {
+            "camera": {"position": r.camera.position, "rotation": r.camera.rotation, "focal": r.camera.focal},
+            "lights": r.lights,
+            "bounds": dict(zip(["xmin", "xmax", "ymin", "ymax", "zmin", "zmax"], r.bounds)),
+            "panels": r.panels,
+            "model": {330: "HOMMO", 365: "PALOMB"}.get(r.model_nverts),
+            "action_frames": len(r.action_frames),
+            "action_frames_with_prop": sum(1 for f in r.action_frames if f["n"] != r.model_nverts),
+        }
+        (d / f"{room}.json").write_text(json.dumps(info, indent=1))
+        if r.shade is not None:
+            Image.fromarray(rgb555_to_rgb(r.shade)).save(d / f"{room}_shade.png")
+            Image.fromarray(rgb555_to_rgb(r.flat)).save(d / f"{room}_flat.png")
+        n += 1
+    log(f"  rooms3d: {n}")
+
+
 PARTS = {
     "raw": do_raw,
     "screens": do_screens,
@@ -338,6 +454,8 @@ PARTS = {
     "texts": do_texts,
     "db": do_db,
     "movies": do_movies,
+    "models": do_models,
+    "rooms3d": do_rooms3d,
 }
 
 
