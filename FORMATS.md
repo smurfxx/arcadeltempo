@@ -232,3 +232,28 @@ Proiezione: c = R·(p − pos); x = 320 + f·cx/cz, y = 150 + f·cy/cz (per le s
 è 640). Tutte le 79 stanze si leggono fino all'ultimo byte. `1AA` usa `PALOMB` (365 vertici);
 le altre `HOMMO`. Le pose con n ≠ 330 sembrano contenere il personaggio più un oggetto che tiene in mano (da verificare).
 Le stanze piccole (`00A`, `12B`, …) non hanno rampe, palette né pose.
+
+## Logica di gioco (prime osservazioni)
+
+`0x1EC90` copia le 14 tabelle di `DATA` a indirizzi fissi (offset relativi all'oggetto dati):
+
+| Tabella | Indirizzo | | Tabella | Indirizzo |
+|---|---|---|---|---|
+| stanze (0xD8) | `0x51B58` | | 8 | `0x4EC20` |
+| oggetti (0x22) | `0x73B0C` | | 9 | `0x4CD30` |
+| 3 | `0x50F78` | | 10 | `0x57748` |
+| animazioni (0x10) | `0x554B8` | | 11 (fotogrammi per azione) | `0x72AC8` |
+| fotogrammi (0xC) | `0x5AE64` | | 12 | `0x4EE78` |
+| 6 | `0x7B785` | | primo fotogramma | `0x72F64` |
+| 7 | `0x4D4B0` | | 14 | `0x230AC` |
+
+Nel record oggetto l'indice è anche l'indice del nome nel gruppo `objects` di `SENTSx`. Altri campi:
+`+0x08..0x0F` area cliccabile (x0, y0, x1, y1) per gli oggetti senza sprite, `+0x10` punto di arrivo
+(x, y), `+0x16`/`+0x18` frasi (le prime due frasi dell'oggetto, in ordine di stesura), `+0x1D` e `+0x1F` flag
+(`0x1F` & 3 = tipo di sprite). Da confermare.
+
+**La logica non è uno script nei dati: è codice C compilato.** Ci sono circa 3000 accessi a oggetti
+precisi (flag `+0x1D` e `+0x1F` soprattutto), concentrati in poche funzioni enormi: `0x4A6F5`
+(13 KB, inizializzazione dello stato), `0x3BFA5` (13 KB), `0x367A5`, `0x33AC5`, `0x3AAE8`, `0x42CFC`…
+In tutto circa 165 KB di codice. Il codice non è ottimizzato e usa un 386 + x87 semplice (192 mnemonici);
+verso l'hardware ci sono solo circa 100 `int 21h`, 46 `int 31h` (DPMI) e 31 `in`/`out`.
