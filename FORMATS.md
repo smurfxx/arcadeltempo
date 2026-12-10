@@ -257,3 +257,15 @@ precisi (flag `+0x1D` e `+0x1F` soprattutto), concentrati in poche funzioni enor
 (13 KB, inizializzazione dello stato), `0x3BFA5` (13 KB), `0x367A5`, `0x33AC5`, `0x3AAE8`, `0x42CFC`…
 In tutto circa 165 KB di codice. Il codice non è ottimizzato e usa un 386 + x87 semplice (192 mnemonici);
 verso l'hardware ci sono solo circa 100 `int 21h`, 46 `int 31h` (DPMI) e 31 `in`/`out`.
+
+### Struttura del programma
+
+- Punto di ingresso LE: `0x4E688` (avvio del runtime Watcom), che chiama `main` = `0x31BD4` e poi `exit` (`0x4E500`).
+- `main`: argomenti e cartella, poi `0x10110`, `0x105E0` (grafica e tabella texture in `0x10A70`), `0x31D92`,
+  `0x48F20`, `0x31ED8`; ciclo principale `0x32221`; chiusura `0x10F30`.
+- `0x32115` smista gli eventi verso le funzioni di logica (`0x4160B`, `0x42CFC`, `0x45450`, `0x4246A`…).
+- `0x4A7F2` è il reset "nuova partita": 1751 istruzioni senza chiamate che riscrivono la tabella 14 e i campi degli
+  oggetti. I valori coincidono byte per byte con quelli di `DATA` (verificato eseguendola nella VM del motore).
+- `0x4E968` è `__CHK` (controllo dello stack, `ret 4`), `0x1B5B0` il decompressore
+  (`eax` = dati compressi, `edx` = lunghezza, `ebx` = destinazione).
+

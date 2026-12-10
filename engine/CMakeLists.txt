@@ -20,23 +20,30 @@ add_executable(aot
   src/room.cpp
   src/model3d.cpp
   src/render.cpp
+  src/vm/le.cpp
+  src/vm/cpu.cpp
 )
+
+# test bench for the x86 interpreter
+add_executable(aotvm tools/aotvm.cpp src/archive.cpp src/unpack.cpp src/vm/le.cpp src/vm/cpu.cpp)
+target_link_libraries(aotvm PRIVATE SDL2::SDL2)
 
 if(TARGET SDL2::SDL2main)
   target_link_libraries(aot PRIVATE SDL2::SDL2main)
 endif()
 target_link_libraries(aot PRIVATE SDL2::SDL2)
 
-if(MSVC)
-  target_compile_options(aot PRIVATE /W4)
-else()
-  target_compile_options(aot PRIVATE -Wall -Wextra)
-endif()
-
-if(MINGW)
-  # no runtime DLLs besides SDL2.dll
-  target_link_options(aot PRIVATE -static-libgcc -static-libstdc++ -static)
-endif()
+foreach(t aot aotvm)
+  if(MSVC)
+    target_compile_options(${t} PRIVATE /W4)
+  else()
+    target_compile_options(${t} PRIVATE -Wall -Wextra)
+  endif()
+  if(MINGW)
+    # no runtime DLLs besides SDL2.dll
+    target_link_options(${t} PRIVATE -static-libgcc -static-libstdc++ -static)
+  endif()
+endforeach()
 
 if(WIN32)
   add_custom_command(TARGET aot POST_BUILD

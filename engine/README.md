@@ -63,7 +63,31 @@ Senza cartella usa `.` se contiene `AOTS.TAF`, altrimenti `..`. Stanza iniziale 
 | `src/render.*` | renderer software RGB555 con z-buffer, proiezione, scelta del punto sul pavimento |
 | `src/main.cpp` | finestra SDL2 e visualizzatore |
 
+## Logica di gioco: VM x86
+
+La logica originale è codice C compilato dentro `AOT.EXE` (vedi `FORMATS.md`). Il motore la esegue con un piccolo
+interprete x86 (`src/vm/`), leggendo `AOT.EX_` dalla copia del gioco dell'utente: nel repository non c'è codice
+del gioco. Le funzioni del motore originale chiamate dalla logica vengono intercettate (`Cpu::hook`) e
+implementate in C++.
+
+| File | Contenuto |
+|---|---|
+| `src/vm/memory.h` | memoria piatta a 32 bit (32 MB), la prima pagina non è mappata per intercettare i puntatori nulli |
+| `src/vm/le.*` | caricatore LE: oggetti agli indirizzi originali (`0x10000` codice, `0x70000` dati) e rilocazioni |
+| `src/vm/cpu.*` | interprete 386 + x87, convenzione di chiamata Watcom (`eax`, `edx`, `ebx`, `ecx`), hook, `int` e porte I/O |
+| `tools/aotvm.cpp` | banco di prova |
+
+Prove (`aotvm`):
+
+- `aotvm CARTELLA unpack`: esegue il decompressore originale su tutte le voci compresse di `AOT0.TAF` e lo confronta
+  con quello in C++. Risultato: 19 su 19 identiche, circa 50 milioni di istruzioni al secondo.
+- `aotvm CARTELLA init`: carica `DATA` agli indirizzi originali ed esegue il reset "nuova partita" (`0x4A7F2`).
+  Con `AOTVM_ZERO=1` le tabelle vengono prima azzerate: la funzione riscrive 1835 byte, uguali a quelli di `DATA`.
+
 ## Da fare / da verificare
+
+- VM: avviare `main` (`0x31BD4`) con le funzioni di file, memoria, video, mouse, timer e suono sostituite da codice
+  nativo;
 
 - posizione verticale della stanza sullo schermo 640×480 (ora in alto) e interfaccia sotto;
 - velocità reale delle animazioni (ora 12 fps) e quali oggetti sono visibili all'inizio;
