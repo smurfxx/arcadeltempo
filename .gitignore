@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+# never commit game data or extracted assets (copyrighted)
+*.TAF
+*.AN
+*.PCM
+*.DAT
+*.EX_
+extracted/
+out/
