@@ -135,7 +135,8 @@ void DosHost::writeIni() {
         std::fclose(f);
     }
     if (ini.size() < 13) {
-        const uint16_t settings[6] = {1, 1, 1, 100, 100, 1};
+        // the defaults the original installer writes (checked in DOSBox): the sixth is 0
+        const uint16_t settings[6] = {1, 1, 1, 100, 100, 0};
         ini.assign(reinterpret_cast<const uint8_t*>(settings), reinterpret_cast<const uint8_t*>(settings) + 12);
         ini.push_back('C');
     }

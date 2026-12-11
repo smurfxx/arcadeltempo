@@ -40,6 +40,10 @@ e audio Miles emulati in C++ (vedi sotto). Si gioca con mouse e tastiera come in
 I file che il gioco crea (salvataggi, `AOT.INI`) vanno nella cartella delle preferenze dell'utente
 (`%APPDATA%\Trecision\ArkOfTime` su Windows) o in quella indicata con `--save`: la cartella del gioco viene solo letta.
 `--seconds` esegue S secondi di gioco senza finestra e salva l'ultima schermata (per i test).
+Confronto con l'originale in DOSBox 0.74-3 (installato da `INSTALL.EXE`, Sound Blaster 16): stesso filmato,
+sottotitoli spenti con l'audio e accesi da F1, stesso dialogo iniziale con Kendal dopo Esc; il puntatore si usa solo
+alla fine di quel dialogo (circa 2 minuti), poi i nomi degli oggetti compaiono al passaggio. L'installatore scrive
+`AOT.INI` = `01 00 01 00 01 00 64 00 64 00 00 00` + lettera del CD + lingua, come l'host.
 La finestra parte alla misura più grande (multipli di 640×480) che entra nello schermo; F11 o Alt+Invio passano a
 tutto schermo e ritorno. Il filmato iniziale dura circa 6 minuti, non ha puntatore e si salta con Esc.
 Lingua dei testi: quella del sistema (italiano su un Windows italiano), oppure `--lang`; il parlato resta quello del
