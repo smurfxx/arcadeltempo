@@ -12,6 +12,7 @@
 
 #include "cpu.h"
 #include "le.h"
+#include "state.h"
 
 class Miles {
 public:
@@ -28,6 +29,10 @@ public:
 
     // Interleaved stereo frames mixed so far; the buffer is emptied.
     void takeAudio(std::vector<int16_t>& out);
+
+    // Save states: samples (with their data), streams, timers; the mixed output is dropped.
+    void save(StateWriter& w) const;
+    bool load(StateReader& r);
 
 private:
     enum Status { kFree = 1, kDone = 2, kPlaying = 4, kStopped = 8 };

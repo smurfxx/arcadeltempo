@@ -311,3 +311,63 @@ void Miles::takeAudio(std::vector<int16_t>& out) {
     out.insert(out.end(), out_.begin(), out_.end());
     out_.clear();
 }
+
+// ---------------------------------------------------------------- save states
+
+void Miles::save(StateWriter& w) const {
+    w.put(uint32_t(kSamples));
+    for (const Sample& s : samples_) {
+        w.put(s.status);
+        w.put(s.format);
+        w.put(s.flags);
+        w.put(s.rate);
+        w.put(s.volume);
+        w.put(s.pan);
+        w.put(s.loops);
+        w.vec(s.data);
+        w.put(s.pos);
+        w.put(s.streaming);
+        for (int b = 0; b < 2; b++) {
+            w.vec(s.buf[b]);
+            w.put(s.loaded[b]);
+        }
+        w.put(s.current);
+        w.put(s.nextLoad);
+        w.put(s.streamEnd);
+    }
+    w.put(uint32_t(kTimers));
+    for (const Timer& t : timers_) w.put(t);
+    w.put(master_);
+    w.put(clockMs_);
+    w.put(pendingFrames_);
+}
+
+bool Miles::load(StateReader& r) {
+    if (r.get<uint32_t>() != uint32_t(kSamples)) return false;
+    for (Sample& s : samples_) {
+        r.get(s.status);
+        r.get(s.format);
+        r.get(s.flags);
+        r.get(s.rate);
+        r.get(s.volume);
+        r.get(s.pan);
+        r.get(s.loops);
+        r.vec(s.data);
+        r.get(s.pos);
+        r.get(s.streaming);
+        for (int b = 0; b < 2; b++) {
+            r.vec(s.buf[b]);
+            r.get(s.loaded[b]);
+        }
+        r.get(s.current);
+        r.get(s.nextLoad);
+        r.get(s.streamEnd);
+    }
+    if (r.get<uint32_t>() != uint32_t(kTimers)) return false;
+    for (Timer& t : timers_) r.get(t);
+    r.get(master_);
+    r.get(clockMs_);
+    r.get(pendingFrames_);
+    out_.clear();
+    return r.ok();
+}

@@ -281,6 +281,33 @@ int boot(Vm& vm, const std::string& root, double seconds, const std::string& sav
 
     const double instrPerMs = 20000;  // a fast Pentium
     double clock = 0;
+    // AOTVM_LOAD=file: start from a save state; AOTVM_SAVE="seconds:file": write one
+    if (const char* l = std::getenv("AOTVM_LOAD")) {
+        std::vector<uint8_t> st;
+        if (FILE* f = std::fopen(l, "rb")) {
+            std::fseek(f, 0, SEEK_END);
+            st.resize(size_t(std::ftell(f)));
+            std::fseek(f, 0, SEEK_SET);
+            st.resize(std::fread(st.data(), 1, st.size(), f));
+            std::fclose(f);
+        }
+        std::string err;
+        if (!dos.loadState(st, err)) {
+            std::printf("stato %s: %s\n", l, err.c_str());
+            return 1;
+        }
+        clock = dos.emulatedMs();
+        std::printf("  stato caricato da %s (%.1f s)\n", l, clock / 1000);
+        while (nextKey < keys.size() && keys[nextKey].first * 1000 <= clock) nextKey++;
+        while (nextMouse < mouse.size() && mouse[nextMouse][0] * 1000 <= clock) nextMouse++;
+        while (nextShot < shots.size() && shots[nextShot] * 1000 <= clock) nextShot++;
+    }
+    double saveAt = -1;
+    std::string savePath;
+    if (const char* sv = std::getenv("AOTVM_SAVE")) {
+        saveAt = std::atof(sv);
+        if (const char* c = std::strchr(sv, ':')) savePath = c + 1;
+    }
     uint64_t next = vm.cpu.steps + 2000;
     while (vm.cpu.ok() && clock < seconds * 1000) {
         vm.cpu.step();
@@ -293,6 +320,16 @@ int boot(Vm& vm, const std::string& root, double seconds, const std::string& sav
             while (nextMouse < mouse.size() && mouse[nextMouse][0] * 1000 <= clock) {
                 const auto& m = mouse[nextMouse++];
                 dos.mouseEvent(int(m[1]), int(m[2]), int(m[3]));
+            }
+            if (saveAt >= 0 && saveAt * 1000 <= clock) {
+                std::vector<uint8_t> st;
+                dos.saveState(st);
+                if (FILE* f = std::fopen(savePath.c_str(), "wb")) {
+                    std::fwrite(st.data(), 1, st.size(), f);
+                    std::fclose(f);
+                }
+                std::printf("  [%.1f s] stato -> %s (%zu KB)\n", clock / 1000, savePath.c_str(), st.size() / 1024);
+                saveAt = -1;
             }
             if (nextShot < shots.size() && shots[nextShot] * 1000 <= clock && dos.graphics()) {
                 char nm[32];

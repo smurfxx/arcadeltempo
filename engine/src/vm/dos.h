@@ -51,6 +51,14 @@ public:
     void takeAudio(std::vector<int16_t>& out) {
         if (miles_) miles_->takeAudio(out);
     }
+    // Save states of the whole machine: CPU, memory, this host (open files, timers, video,
+    // mouse) and Miles. Call between instructions (between Cpu::step calls). A state only
+    // loads into the same AOT.EX_ booted with the same sound setting; on failure err says
+    // why and, if the state was already being applied, the machine must be booted again.
+    void saveState(std::vector<uint8_t>& out) const;
+    bool loadState(const std::vector<uint8_t>& in, std::string& err);
+    double emulatedMs() const { return clockMs_; }
+
     std::function<void(const std::string&)> log;  // DOS calls, unhandled services
     bool verbose = false;
 
@@ -88,7 +96,13 @@ private:
     bool exited_ = false;
     int exitCode_ = 0;
 
-    std::map<int, FILE*> files_;
+    struct OpenFile {
+        FILE* f;
+        std::string path;  // host path, reopened by loadState
+        bool write;
+    };
+    std::map<int, OpenFile> files_;
+    uint32_t imageHash_ = 0;  // code of AOT.EX_ as loaded, before any patch (save states)
     std::map<uint32_t, uint32_t> heap_;  // block address -> size
     uint32_t dosTop_;
     uint16_t nextSelector_ = 0x100;

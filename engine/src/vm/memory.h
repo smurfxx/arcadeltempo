@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "state.h"
+
 class Memory {
 public:
     explicit Memory(uint32_t size = 64u << 20) : ram_(size, 0) {}
@@ -60,6 +62,28 @@ public:
             s += char(c);
         }
         return s;
+    }
+
+    // Save states: 4 KB pages, the empty ones (most of the 64 MB) as one byte.
+    void save(StateWriter& w) const {
+        const uint32_t kPage = 4096;
+        static const uint8_t zero[kPage] = {};
+        w.put(size());
+        for (uint32_t a = 0; a < size(); a += kPage) {
+            const bool empty = std::memcmp(&ram_[a], zero, kPage) == 0;
+            w.put(uint8_t(empty ? 0 : 1));
+            if (!empty) w.bytes(&ram_[a], kPage);
+        }
+    }
+    bool load(StateReader& r) {
+        const uint32_t kPage = 4096;
+        if (r.get<uint32_t>() != size()) return false;
+        for (uint32_t a = 0; a < size() && r.ok(); a += kPage) {
+            if (r.get<uint8_t>()) r.bytes(&ram_[a], kPage);
+            else std::memset(&ram_[a], 0, kPage);
+        }
+        fault_ = false;
+        return r.ok();
     }
 
 private:

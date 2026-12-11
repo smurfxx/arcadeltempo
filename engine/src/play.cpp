@@ -10,6 +10,10 @@
 // (the language of the speech), --subtitles overrides; F1 toggles them during a movie. F11 or Alt+Enter switch between window and full screen.
 // The window starts at the largest whole multiple of 640x480 that fits the screen.
 //
+// At start a window shows the disclaimer and the controls (F12 shows them again).
+// Save states of the whole emulated machine: Ctrl+1..9 picks the slot, Ctrl+S saves,
+// Ctrl+L loads; the files go to <save folder>/stati/slotN.aots.
+//
 // --seconds/--screenshot run without a window for S seconds of emulated time and
 // save the last screen (for tests).
 #include <SDL.h>
@@ -20,11 +24,16 @@
 #include <memory>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <filesystem>
 #include <string>
 #include <vector>
 
+#include <sys/stat.h>
+
 #include "bytes.h"
 #include "fsutil.h"
+#include "overlay.h"
 #include "vm/cpu.h"
 #include "vm/dos.h"
 #include "vm/le.h"
@@ -122,6 +131,80 @@ void saveBmp(const std::string& path, const uint16_t* px, int w, int h) {
     SDL_FreeSurface(s);
 }
 
+// ---------------------------------------------------------------- texts of the player
+
+const char* kDisclaimerIt =
+    "Ark of Time - porting non ufficiale\n\n"
+    "Questo programma è un progetto amatoriale, gratuito e non ufficiale, non affiliato né approvato dai "
+    "titolari dei diritti del gioco. Non contiene alcun file del gioco: serve una copia originale di "
+    "Ark of Time (1997). Il gioco, la grafica, i suoni e i testi appartengono ai rispettivi proprietari. "
+    "Il programma è fornito così com'è, senza alcuna garanzia.\n\n";
+const char* kDisclaimerEn =
+    "Ark of Time - unofficial port\n\n"
+    "This program is a free, unofficial fan project, not affiliated with or endorsed by the owners of the "
+    "game. It contains none of the game's files: an original copy of Ark of Time (1997) is needed. The "
+    "game, its graphics, sounds and texts belong to their owners. The program is provided as is, without "
+    "any warranty.\n\n";
+
+std::string helpText(bool it, int slot, const std::string& slots) {
+    std::string s;
+    if (it) {
+        s = "COMANDI\n"
+            "Mouse: muovi il puntatore, i nomi degli oggetti compaiono al passaggio\n"
+            "Clic sinistro: cammina e scegli\n"
+            "Clic destro: interagisci (per esempio parla con le persone)\n"
+            "Esc: salta il filmato; durante il gioco chiede se uscire\n"
+            "F1: sottotitoli nei filmati\n"
+            "F11 o Alt+Invio: finestra / tutto schermo\n"
+            "F12: questa guida\n"
+            "Il puntatore si usa dopo il filmato iniziale (Esc lo salta) e il primo dialogo.\n\n"
+            "SALVATAGGI ISTANTANEI\n"
+            "Ctrl+1...9: scegli lo slot (ora " + std::to_string(slot) + ")\n"
+            "Ctrl+S: salva nello slot\n"
+            "Ctrl+L: carica dallo slot\n";
+    } else {
+        s = "CONTROLS\n"
+            "Mouse: move the pointer, object names appear when you point at them\n"
+            "Left click: walk and choose\n"
+            "Right click: interact (for example talk to people)\n"
+            "Esc: skip the movie; in the game asks whether to quit\n"
+            "F1: subtitles in the movies\n"
+            "F11 or Alt+Enter: window / full screen\n"
+            "F12: this help\n"
+            "The pointer works after the opening movie (Esc skips it) and the first dialogue.\n\n"
+            "SAVE STATES\n"
+            "Ctrl+1...9: choose the slot (now " + std::to_string(slot) + ")\n"
+            "Ctrl+S: save to the slot\n"
+            "Ctrl+L: load from the slot\n";
+    }
+    return s + slots;
+}
+
+// ---------------------------------------------------------------- save state slots
+
+struct Slots {
+    std::string dir;
+    bool it = true;
+    std::string path(int n) const { return (std::filesystem::path(dir) / ("slot" + std::to_string(n) + ".aots")).string(); }
+    // "11/12 14:32", or empty when the slot is free
+    std::string when(int n) const {
+        struct stat st {};
+        if (stat(path(n).c_str(), &st) != 0) return {};
+        const std::time_t t = st.st_mtime;
+        char buf[32];
+        std::strftime(buf, sizeof buf, "%d/%m %H:%M", std::localtime(&t));
+        return buf;
+    }
+    std::string list() const {
+        std::string s;
+        for (int n = 1; n <= 9; n++) {
+            const std::string w = when(n);
+            s += "  " + std::to_string(n) + ": " + (w.empty() ? (it ? "vuoto" : "empty") : w) + "\n";
+        }
+        return s;
+    }
+};
+
 struct Game {
     Memory mem;
     LeImage img;
@@ -159,6 +242,43 @@ struct Game {
             dos->advance(kSliceMs);
             carryMs -= kSliceMs;
         }
+    }
+
+    // Save states (between instructions: run() always stops there).
+    bool saveTo(const std::string& path, std::string& err) {
+        std::vector<uint8_t> st;
+        dos->saveState(st);
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+        const std::string tmp = path + ".tmp";
+        FILE* f = std::fopen(tmp.c_str(), "wb");
+        bool ok = f && std::fwrite(st.data(), 1, st.size(), f) == st.size();
+        if (f) ok = std::fclose(f) == 0 && ok;
+        if (ok) {  // replace the old one only once the new one is complete
+            std::filesystem::remove(path, ec);
+            std::filesystem::rename(tmp, path, ec);
+            ok = !ec;
+        }
+        if (!ok) {
+            std::filesystem::remove(tmp, ec);
+            err = "scrittura di " + path + " non riuscita";
+        }
+        return ok;
+    }
+    // false and err empty: no such file
+    bool loadFrom(const std::string& path, std::string& err) {
+        Bytes st;
+        if (!readAll(path, st)) return false;
+        std::vector<uint8_t> before;
+        dos->saveState(before);  // to go back if the file turns out damaged halfway
+        if (!dos->loadState(st, err)) {
+            std::string ignored;
+            dos->loadState(before, ignored);
+            if (err.empty()) err = "errore";
+            return false;
+        }
+        carryMs = 0;
+        return true;
     }
 
     bool failed() const { return !cpu.ok() && !dos->exited(); }
@@ -214,6 +334,32 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return 1;
     }
+    const bool it = std::toupper(uint8_t(language)) == 'I';
+    Slots slots;
+    slots.dir = (std::filesystem::path(saveDir) / "stati").string();
+    slots.it = it;
+    int slot = 1;
+    // start window: disclaimer and controls, until the player asks not to see it again
+    const std::string seenMark = (std::filesystem::path(saveDir) / "avvertenze-lette").string();
+    if (!std::filesystem::exists(seenMark)) {
+        const std::string text = std::string(it ? kDisclaimerIt : kDisclaimerEn) + helpText(it, slot, "");
+        const SDL_MessageBoxButtonData buttons[] = {
+            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, it ? "Gioca" : "Play"},
+            {0, 1, it ? "Gioca, non mostrare più" : "Play, don't show again"},
+            {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 2, it ? "Esci" : "Quit"},
+        };
+        const SDL_MessageBoxData box{SDL_MESSAGEBOX_INFORMATION, nullptr, "Ark of Time", text.c_str(), 3, buttons, nullptr};
+        int choice = 0;
+        if (SDL_ShowMessageBox(&box, &choice) == 0) {  // no message box (e.g. no display): play
+            if (choice == 2) {
+                SDL_Quit();
+                return 0;
+            }
+            if (choice == 1)
+                if (FILE* f = std::fopen(seenMark.c_str(), "wb")) std::fclose(f);
+        }
+    }
+
     if (scale <= 0) {
         SDL_Rect usable{0, 0, 1280, 960};
         SDL_GetDisplayUsableBounds(0, &usable);
@@ -254,8 +400,53 @@ int main(int argc, char** argv) {
         const int sh = game.dos->screenH();
         game.dos->mouseEvent(mx, sh == 200 ? my * 200 / 240 : my, buttons);
     };
+    // message shown over the game for a moment (save states)
+    std::string toast;
+    Uint32 toastUntil = 0;
+    auto say = [&](const std::string& m) {
+        toast = m;
+        toastUntil = SDL_GetTicks() + 2500;
+        SDL_SetWindowTitle(win, ("Ark of Time - " + m).c_str());
+    };
+    auto slotName = [&](int n) { return std::string(it ? "SLOT " : "SLOT ") + std::to_string(n); };
+    auto saveSlot = [&](int n) {
+        std::string err;
+        if (game.saveTo(slots.path(n), err)) say(slotName(n) + (it ? " SALVATO" : " SAVED"));
+        else {
+            say(slotName(n) + (it ? " ERRORE" : " ERROR"));
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ark of Time", err.c_str(), win);
+        }
+    };
+    bool resync = false;  // after a load the game must learn where the mouse is
+    auto loadSlot = [&](int n) {
+        std::string err;
+        if (game.loadFrom(slots.path(n), err)) {
+            say(slotName(n) + (it ? " CARICATO" : " LOADED"));
+            if (audioDev) SDL_ClearQueuedAudio(audioDev);
+            resync = true;
+        } else if (err.empty()) {
+            say(slotName(n) + (it ? " VUOTO" : " EMPTY"));
+        } else {
+            say(slotName(n) + (it ? " ERRORE" : " ERROR"));
+            const std::string m = (it ? "Impossibile caricare lo slot " : "Cannot load slot ") + std::to_string(n) + ": " + err;
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ark of Time", m.c_str(), win);
+        }
+    };
+    auto showHelp = [&]() {
+        if (audioDev) SDL_PauseAudioDevice(audioDev, 1);
+        if (fullscreen) SDL_SetWindowFullscreen(win, 0);  // a message box over full screen can hide behind it
+        const std::string text = helpText(it, slot, slots.list());
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, it ? "Ark of Time - guida" : "Ark of Time - help", text.c_str(), win);
+        if (fullscreen) SDL_SetWindowFullscreen(win, SDL_WINDOW_FULLSCREEN_DESKTOP);
+        if (audioDev) {
+            SDL_ClearQueuedAudio(audioDev);
+            SDL_PauseAudioDevice(audioDev, 0);
+        }
+    };
+
     // AOTPLAY_EVENTS (tests): "seconds:what[:x:y]" separated by commas, what = m (move),
-    // l / L (left down / up), r / R (right), k<hex> (key, SDL scancode), s (save aotplay-N.bmp), q (quit);
+    // l / L (left down / up), r / R (right), k<hex> (key, SDL scancode), s (save aotplay-N.bmp), q (quit),
+    // v / c (save / load the state slot given as x), p (save the whole window, overlay included, as aotplay-win-N.bmp);
     // x, y are window coordinates. The events go through SDL like real ones.
     struct Scripted {
         double t;
@@ -279,6 +470,7 @@ int main(int argc, char** argv) {
         }
     }
     size_t nextScripted = 0;
+    bool wantWindowShot = false;
     int shots = 0;
     const Uint64 start = SDL_GetPerformanceCounter();
 
@@ -319,6 +511,13 @@ int main(int argc, char** argv) {
             } else if (w == 'q') {
                 quit = true;
                 continue;
+            } else if (w == 'p') {
+                wantWindowShot = true;
+                continue;
+            } else if (w == 'v' || w == 'c') {
+                if (w == 'v') saveSlot(sc.x);
+                else loadSlot(sc.x);
+                continue;
             }
             SDL_PushEvent(&ev);
         }
@@ -339,7 +538,23 @@ int main(int argc, char** argv) {
                         }
                         break;
                     }
-                    const int code = pcScancode(e.key.keysym.scancode);
+                    // player keys (not passed to the game): F12 help, Ctrl+1..9 slot, Ctrl+S save, Ctrl+L load
+                    const SDL_Scancode sk = e.key.keysym.scancode;
+                    const bool ctrl = (e.key.keysym.mod & KMOD_CTRL) != 0;
+                    const bool digit = sk >= SDL_SCANCODE_1 && sk <= SDL_SCANCODE_9;
+                    if (sk == SDL_SCANCODE_F12 || (ctrl && (digit || sk == SDL_SCANCODE_S || sk == SDL_SCANCODE_L))) {
+                        if (e.type != SDL_KEYDOWN) break;
+                        if (sk == SDL_SCANCODE_F12) showHelp();
+                        else if (digit) {
+                            slot = 1 + (sk - SDL_SCANCODE_1);
+                            const std::string w = slots.when(slot);
+                            say(slotName(slot) + (w.empty() ? (it ? " - VUOTO" : " - EMPTY") : " - " + w));
+                        } else if (sk == SDL_SCANCODE_S) saveSlot(slot);
+                        else loadSlot(slot);
+                        last = SDL_GetPerformanceCounter();  // no catch-up for the time spent here
+                        break;
+                    }
+                    const int code = pcScancode(sk);
                     if (!code) break;
                     if (code & 0x100) game.dos->keyEvent(0xE0);
                     game.dos->keyEvent(uint8_t((code & 0x7F) | (e.type == SDL_KEYUP ? 0x80 : 0)));
@@ -362,6 +577,10 @@ int main(int argc, char** argv) {
             }
         }
 
+        if (resync) {
+            resync = false;
+            sendMouse();
+        }
         const Uint64 now = SDL_GetPerformanceCounter();
         double ms = double(now - last) * 1000.0 / double(SDL_GetPerformanceFrequency());
         last = now;
@@ -391,8 +610,23 @@ int main(int argc, char** argv) {
             SDL_UpdateTexture(tex, nullptr, game.dos->screen(), w * 2);
             SDL_RenderClear(ren);
             SDL_RenderCopy(ren, tex, nullptr, nullptr);
+            if (!toast.empty() && SDL_TICKS_PASSED(SDL_GetTicks(), toastUntil)) {
+                toast.clear();
+                SDL_SetWindowTitle(win, "Ark of Time");
+            }
+            if (!toast.empty()) overlay::drawMessage(ren, w, toast);
         } else {
             SDL_RenderClear(ren);
+        }
+        if (wantWindowShot) {  // tests: what the player sees, before it is presented
+            wantWindowShot = false;
+            int ow = 0, oh = 0;
+            SDL_GetRendererOutputSize(ren, &ow, &oh);
+            if (SDL_Surface* sf = SDL_CreateRGBSurfaceWithFormat(0, ow, oh, 32, SDL_PIXELFORMAT_ARGB8888)) {
+                if (SDL_RenderReadPixels(ren, nullptr, SDL_PIXELFORMAT_ARGB8888, sf->pixels, sf->pitch) == 0)
+                    SDL_SaveBMP(sf, ("aotplay-win-" + std::to_string(shots++) + ".bmp").c_str());
+                SDL_FreeSurface(sf);
+            }
         }
         SDL_RenderPresent(ren);
     }

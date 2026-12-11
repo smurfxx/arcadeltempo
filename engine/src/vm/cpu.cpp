@@ -1136,3 +1136,45 @@ uint32_t Cpu::call(uint32_t addr, uint32_t a, uint32_t d, uint32_t b, uint32_t c
     }
     return r[EAX];
 }
+
+// ---------------------------------------------------------------- save states
+
+void Cpu::save(StateWriter& w) const {
+    w.bytes(r, sizeof r);
+    w.put(eip);
+    w.put(flags);
+    w.bytes(sreg, sizeof sreg);
+    w.bytes(st, sizeof st);
+    w.put(top);
+    w.put(fpuStatus);
+    w.put(fpuControl);
+    w.put(steps);
+    w.put(uint32_t(selectors_.size()));
+    for (const auto& s : selectors_) {
+        w.put(s.first);
+        w.put(s.second);
+    }
+}
+
+bool Cpu::load(StateReader& rd) {
+    rd.bytes(r, sizeof r);
+    rd.get(eip);
+    rd.get(flags);
+    rd.bytes(sreg, sizeof sreg);
+    rd.bytes(st, sizeof st);
+    rd.get(top);
+    rd.get(fpuStatus);
+    rd.get(fpuControl);
+    rd.get(steps);
+    selectors_.clear();
+    const uint32_t n = rd.get<uint32_t>();
+    for (uint32_t i = 0; i < n && rd.ok(); i++) {
+        const uint16_t sel = rd.get<uint16_t>();
+        selectors_[sel] = rd.get<uint32_t>();
+    }
+    if (!rd.ok()) return false;
+    for (int i = 0; i < 6; i++) segBase_[i] = selectorBase(sreg[i]);
+    segOverride_ = -1;
+    error_.clear();
+    return true;
+}

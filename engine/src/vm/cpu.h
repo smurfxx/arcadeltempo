@@ -63,6 +63,10 @@ public:
     // i-th stack argument inside a hook (after the return address).
     uint32_t stackArg(int i) { return mem.r32(r[ESP] + 4 + 4 * i); }
 
+    // Save states: registers, x87, selectors (hooks and callbacks are set up again by the host).
+    void save(StateWriter& w) const;
+    bool load(StateReader& r);
+
     uint64_t steps = 0;
     uint64_t maxSteps = 2000000000ull;
     static const uint32_t kReturnMagic = 0xFFFFF000u;

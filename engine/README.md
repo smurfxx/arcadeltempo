@@ -59,6 +59,19 @@ Confronto con l'originale in DOSBox 0.74-3 (installato da `INSTALL.EXE`, Sound B
 sottotitoli spenti con l'audio e accesi da F1, stesso dialogo iniziale con Kendal dopo Esc; il puntatore si usa solo
 alla fine di quel dialogo (circa 2 minuti), poi i nomi degli oggetti compaiono al passaggio. L'installatore scrive
 `AOT.INI` = `01 00 01 00 01 00 64 00 64 00 00 00` + lettera del CD + lingua, come l'host.
+All'avvio una finestra mostra le avvertenze (porting amatoriale non ufficiale, serve il gioco originale) e i
+comandi; "Gioca, non mostrare più" la nasconde in seguito (file `avvertenze-lette` nella cartella dei salvataggi).
+F12 mostra di nuovo i comandi e lo stato degli slot.
+
+**Salvataggi istantanei**: Ctrl+1…9 sceglie lo slot, Ctrl+S salva, Ctrl+L carica, in qualsiasi momento (anche
+durante filmati e dialoghi). Lo stato è l'intera macchina emulata: CPU, 64 MB di memoria (salvate solo le pagine
+non vuote, circa 8 MB per slot), file aperti con la loro posizione, timer, mouse, video e audio Miles; i file sono in
+`<cartella dei salvataggi>/stati/slotN.aots`. Un messaggio in alto conferma ("SLOT 2 SALVATO"). Uno stato si carica
+solo con lo stesso `AOT.EX_` e la stessa scelta di audio (`--nosound`); se il file è danneggiato la partita in corso
+resta com'era. F2, F3, F5, F6, F8 e F10 li usa il gioco, quindi i comandi del player stanno su Ctrl e F11/F12.
+Prova: `AOTVM_SAVE="20:s.aots"` e poi `AOTVM_LOAD=s.aots` con `aotvm boot` danno a 30 s lo stesso schermo e lo
+stesso audio, campione per campione, della partita continua.
+
 La finestra parte alla misura più grande (multipli di 640×480) che entra nello schermo; F11 o Alt+Invio passano a
 tutto schermo e ritorno. Il filmato iniziale dura circa 6 minuti, non ha puntatore e si salta con Esc.
 Lingua dei testi: quella del sistema (italiano su un Windows italiano), oppure `--lang`; il parlato resta quello del
@@ -154,7 +167,8 @@ Prove (`aotvm`):
   `AOTVM_WATCH="19FF0,1A040"` conta quante volte vengono eseguiti quegli indirizzi, `AOTVM_LANG=I` sceglie la lingua dei testi, `AOTVM_SUBTITLES=1` accende i sottotitoli dei filmati, `AOTVM_VERBOSE=1` registra file
   aperti, porte e campioni avviati. `aotplay` accetta `AOTPLAY_EVENTS="2:k29,7:m:400:660,8:l:400:660,8.03:L:400:660,9:s,13:q"`
   (secondi:evento, in coordinate della finestra): gli eventi passano da SDL come quelli veri; con
-  `SDL_VIDEODRIVER=dummy` gira senza finestra. Con l'audio: musica del filmato iniziale, ambiente dell'ufficio con dissolvenza
+  `SDL_VIDEODRIVER=dummy` gira senza finestra. Altri eventi: `v:N` / `c:N` salva / carica lo slot N, `p` salva
+  l'intera finestra (messaggi compresi) in `aotplay-win-N.bmp`. Con l'audio: musica del filmato iniziale, ambiente dell'ufficio con dissolvenza
   in entrata, dialogo con Kendal con le battute parlate e il testo che avanza alla fine di ciascuna.
 
 Prove (`aotvm`):

@@ -98,6 +98,12 @@ void DosHost::boot(const std::string& tail) {
     cpu_.setSreg(Cpu::GS_, 0);
     fs::create_directories(saveDir_);
     writeIni();
+    {  // identifies the executable in save states (FNV-1a of the code object)
+        uint32_t h = 2166136261u;
+        const LeObject& code = img_.objects[0];
+        for (uint32_t i = 0; i < code.size; i++) h = (h ^ mem_.r8(code.base + i)) * 16777619u;
+        imageHash_ = h;
+    }
     if (movieSubtitles) {
         // movie player 0x1D2A0: "xor eax,eax; mov al,[sound flag]; mov [ebp-1Ch],eax" sets the
         // subtitles off when there is sound. Without the load (5 NOPs) they start on.
@@ -340,14 +346,14 @@ bool DosHost::int21() {
             if (!f) return error(2);
             int h = 5;
             while (files_.count(h)) h++;
-            files_[h] = f;
+            files_[h] = {f, path, create || mode != 0};
             setAX(uint32_t(h));
             return true;
         }
         case 0x3E: {
             auto it = files_.find(int(R[EBX] & 0xFFFF));
             if (it == files_.end()) return int(R[EBX] & 0xFFFF) < 5 ? true : error(6);
-            std::fclose(it->second);
+            std::fclose(it->second.f);
             files_.erase(it);
             return true;
         }
@@ -359,7 +365,7 @@ bool DosHost::int21() {
             }
             uint8_t* p = mem_.ptr(dsLinear(R[EDX]), R[ECX]);
             if (!p) return error(5);
-            R[EAX] = uint32_t(std::fread(p, 1, R[ECX], it->second));
+            R[EAX] = uint32_t(std::fread(p, 1, R[ECX], it->second.f));
             return true;
         }
         case 0x40: {
@@ -373,7 +379,7 @@ bool DosHost::int21() {
             }
             auto it = files_.find(h);
             if (it == files_.end()) return error(6);
-            R[EAX] = R[ECX] ? uint32_t(std::fwrite(p, 1, R[ECX], it->second)) : 0;
+            R[EAX] = R[ECX] ? uint32_t(std::fwrite(p, 1, R[ECX], it->second.f)) : 0;
             return true;
         }
         case 0x41: {
@@ -385,8 +391,8 @@ bool DosHost::int21() {
             auto it = files_.find(int(R[EBX] & 0xFFFF));
             if (it == files_.end()) return error(6);
             const int32_t off = int32_t(((R[ECX] & 0xFFFF) << 16) | (R[EDX] & 0xFFFF));
-            std::fseek(it->second, off, al == 0 ? SEEK_SET : al == 1 ? SEEK_CUR : SEEK_END);
-            const uint32_t pos = uint32_t(std::ftell(it->second));
+            std::fseek(it->second.f, off, al == 0 ? SEEK_SET : al == 1 ? SEEK_CUR : SEEK_END);
+            const uint32_t pos = uint32_t(std::ftell(it->second.f));
             R[EAX] = pos & 0xFFFF;
             R[EDX] = (R[EDX] & ~0xFFFFu) | (pos >> 16);
             return true;
@@ -998,3 +1004,187 @@ void DosHost::advance(double ms) {
 }
 
 void DosHost::keyEvent(uint8_t scancode) { keys_.push_back(scancode); }
+
+// ---------------------------------------------------------------- save states
+
+namespace {
+const char kStateMagic[8] = {'A', 'O', 'T', 'S', 'T', 'A', 'T', 'E'};
+
+template <class K, class V>
+void putMap(StateWriter& w, const std::map<K, V>& m) {
+    w.put(uint32_t(m.size()));
+    for (const auto& e : m) {
+        w.put(e.first);
+        w.put(e.second);
+    }
+}
+template <class K, class V>
+void getMap(StateReader& r, std::map<K, V>& m) {
+    m.clear();
+    const uint32_t n = r.get<uint32_t>();
+    for (uint32_t i = 0; i < n && r.ok(); i++) {
+        const K k = r.get<K>();
+        m[k] = r.get<V>();
+    }
+}
+}  // namespace
+
+void DosHost::saveState(std::vector<uint8_t>& out) const {
+    StateWriter w;
+    w.bytes(kStateMagic, sizeof kStateMagic);
+    w.put(kStateVersion);
+    w.put(imageHash_);
+    w.put(uint8_t(miles_ ? 1 : 0));
+    cpu_.save(w);
+    mem_.save(w);
+
+    w.put(uint8_t(exited_));
+    w.put(exitCode_);
+    w.put(uint32_t(files_.size()));
+    for (const auto& e : files_) {
+        w.put(e.first);
+        w.str(e.second.path);
+        w.put(uint8_t(e.second.write));
+        std::fflush(e.second.f);
+        w.put(int64_t(std::ftell(e.second.f)));
+    }
+    putMap(w, heap_);
+    w.put(dosTop_);
+    w.put(nextSelector_);
+    w.put(dta_);
+    w.put(uint32_t(findList_.size()));
+    for (const std::string& s : findList_) w.str(s);
+    w.put(uint64_t(findPos_));
+    putMap(w, pmVectors_);
+    putMap(w, rmVectors_);
+
+    w.put(clockMs_);
+    w.put(nextTimerMs_);
+    w.put(timerPeriodMs_);
+    w.put(pitDivisor_);
+    w.put(pitLatch_);
+    w.put(pitRead_);
+    w.put(pitReadByte_);
+    w.put(lastScan_);
+    w.put(mouseX_);
+    w.put(mouseY_);
+    w.put(mouseButtons_);
+    w.put(mouseMinX_);
+    w.put(mouseMaxX_);
+    w.put(mouseMinY_);
+    w.put(mouseMaxY_);
+    w.put(vsyncToggle_);
+    w.put(mouseHandlerSel_);
+    w.put(mouseHandlerOff_);
+    w.put(mouseHandlerMask_);
+
+    w.put(uint8_t(vgaMode13_));
+    w.bytes(dac_, sizeof dac_);
+    w.put(dacWrite_);
+    w.put(dacRead_);
+    w.put(vesaMode_);
+    w.put(vesaW_);
+    w.put(vesaH_);
+    w.put(bank_);
+    w.vec(vram_);
+
+    if (miles_) miles_->save(w);
+    out.swap(w.buf);
+}
+
+bool DosHost::loadState(const std::vector<uint8_t>& in, std::string& err) {
+    StateReader r(in.data(), in.size());
+    char magic[8] = {};
+    r.bytes(magic, sizeof magic);
+    if (!r.ok() || std::memcmp(magic, kStateMagic, sizeof magic) != 0) {
+        err = "non è un salvataggio di Ark of Time";
+        return false;
+    }
+    if (r.get<uint32_t>() != kStateVersion) {
+        err = "salvataggio di un'altra versione del programma";
+        return false;
+    }
+    if (r.get<uint32_t>() != imageHash_) {
+        err = "salvataggio di un'altra versione di AOT.EX_";
+        return false;
+    }
+    if ((r.get<uint8_t>() != 0) != bool(miles_)) {
+        err = miles_ ? "salvataggio fatto senza audio (--nosound)" : "salvataggio fatto con l'audio: togli --nosound";
+        return false;
+    }
+    // from here on the machine is overwritten
+    if (!cpu_.load(r) || !mem_.load(r)) {
+        err = "salvataggio danneggiato (CPU/memoria)";
+        return false;
+    }
+    exited_ = r.get<uint8_t>() != 0;
+    r.get(exitCode_);
+    for (auto& e : files_) std::fclose(e.second.f);
+    files_.clear();
+    const uint32_t nFiles = r.get<uint32_t>();
+    for (uint32_t i = 0; i < nFiles && r.ok(); i++) {
+        const int h = r.get<int>();
+        OpenFile of{nullptr, r.str(), r.get<uint8_t>() != 0};
+        const int64_t pos = r.get<int64_t>();
+        of.f = std::fopen(of.path.c_str(), of.write ? "r+b" : "rb");
+        if (!of.f) {
+            note("stato: %s non si riapre", of.path.c_str());
+            continue;
+        }
+        std::fseek(of.f, long(pos), SEEK_SET);
+        files_[h] = of;
+    }
+    getMap(r, heap_);
+    r.get(dosTop_);
+    r.get(nextSelector_);
+    r.get(dta_);
+    findList_.resize(r.get<uint32_t>() & 0xFFFF);
+    for (std::string& s : findList_) s = r.str();
+    findPos_ = size_t(r.get<uint64_t>());
+    getMap(r, pmVectors_);
+    getMap(r, rmVectors_);
+
+    r.get(clockMs_);
+    r.get(nextTimerMs_);
+    r.get(timerPeriodMs_);
+    r.get(pitDivisor_);
+    r.get(pitLatch_);
+    r.get(pitRead_);
+    r.get(pitReadByte_);
+    r.get(lastScan_);
+    r.get(mouseX_);
+    r.get(mouseY_);
+    r.get(mouseButtons_);
+    r.get(mouseMinX_);
+    r.get(mouseMaxX_);
+    r.get(mouseMinY_);
+    r.get(mouseMaxY_);
+    r.get(vsyncToggle_);
+    r.get(mouseHandlerSel_);
+    r.get(mouseHandlerOff_);
+    r.get(mouseHandlerMask_);
+    keys_.clear();
+    mouseQueue_.clear();
+    // the host mouse keeps where it is now; the game learns it with the next movement
+    inButtons_ = mouseButtons_;
+
+    vgaMode13_ = r.get<uint8_t>() != 0;
+    r.bytes(dac_, sizeof dac_);
+    r.get(dacWrite_);
+    r.get(dacRead_);
+    r.get(vesaMode_);
+    r.get(vesaW_);
+    r.get(vesaH_);
+    r.get(bank_);
+    r.vec(vram_);
+
+    if (miles_ && !miles_->load(r)) {
+        err = "salvataggio danneggiato (audio)";
+        return false;
+    }
+    if (!r.ok() || !r.atEnd()) {
+        err = "salvataggio danneggiato";
+        return false;
+    }
+    return true;
+}
