@@ -212,6 +212,7 @@ int boot(Vm& vm, const std::string& root, double seconds, const std::string& sav
     dos.log = [](const std::string& s) { std::printf("  %s\n", s.c_str()); };
     dos.verbose = std::getenv("AOTVM_VERBOSE") != nullptr;
     dos.sound = std::getenv("AOTVM_NOSOUND") == nullptr;
+    if (const char* l = std::getenv("AOTVM_LANG")) dos.language = l[0];
     // AOTVM_WAV=file.wav: everything the game played
     const char* wavPath = std::getenv("AOTVM_WAV");
     std::vector<int16_t> audio;

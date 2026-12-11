@@ -117,13 +117,40 @@ void DosHost::writeIni() {
                 std::fclose(f);
             }
     }
-    if (fs::exists(path, ec)) return;
-    const uint16_t settings[6] = {1, 1, 1, 100, 100, 1};
-    FILE* f = std::fopen(path.string().c_str(), "wb");
-    if (!f) return;
-    std::fwrite(settings, 2, 6, f);
-    std::fputc('C', f);
-    std::fclose(f);
+    // AOT.INI: six u16 settings, the CD-ROM drive letter, then the language index
+    // (read only when the game starts, see languageIndex)
+    std::vector<uint8_t> ini;
+    if (FILE* f = std::fopen(path.string().c_str(), "rb")) {
+        uint8_t b[64];
+        ini.assign(b, b + std::fread(b, 1, sizeof b, f));
+        std::fclose(f);
+    }
+    if (ini.size() < 13) {
+        const uint16_t settings[6] = {1, 1, 1, 100, 100, 1};
+        ini.assign(reinterpret_cast<const uint8_t*>(settings), reinterpret_cast<const uint8_t*>(settings) + 12);
+        ini.push_back('C');
+    }
+    const int lang = languageIndex(language);
+    if (ini.size() < 14) ini.push_back(uint8_t(lang > 0 ? lang : 2));
+    else if (lang > 0) ini[13] = uint8_t(lang);
+    if (FILE* f = std::fopen(path.string().c_str(), "wb")) {
+        std::fwrite(ini.data(), 1, ini.size(), f);
+        std::fclose(f);
+    }
+}
+
+// Language letters of the DATAx/SENTSx files -> the index stored in AOT.INI
+// (table "EJESIGFE" at data +0x1018B; 1..6 also select the game's message tables).
+int DosHost::languageIndex(char letter) {
+    switch (std::toupper(uint8_t(letter))) {
+        case 'J': return 1;
+        case 'E': return 2;
+        case 'S': return 3;
+        case 'I': return 4;
+        case 'G': case 'D': return 5;
+        case 'F': return 6;
+        default: return 0;
+    }
 }
 
 // ---------------------------------------------------------------- memory
@@ -796,15 +823,28 @@ void DosHost::mouseEvent(int sx, int sy, int buttons) {
     x = std::clamp(x, mouseMinX_, mouseMaxX_);
     y = std::clamp(y, mouseMinY_, mouseMaxY_);
     uint32_t cond = 0;
-    if (x != mouseX_ || y != mouseY_) cond |= 1;
-    const int changed = buttons ^ mouseButtons_;
+    if (x != inX_ || y != inY_) cond |= 1;
+    const int changed = buttons ^ inButtons_;
     if (changed & 1) cond |= (buttons & 1) ? 2 : 4;
     if (changed & 2) cond |= (buttons & 2) ? 8 : 16;
     if (changed & 4) cond |= (buttons & 4) ? 32 : 64;
-    mouseX_ = x;
-    mouseY_ = y;
-    mouseButtons_ = buttons;
-    mousePending_ |= cond;
+    inX_ = x;
+    inY_ = y;
+    inButtons_ = buttons;
+    if (!cond) return;
+    if (!mouseHandlerOff_) {  // no handler: polled with function 03h
+        mouseX_ = x;
+        mouseY_ = y;
+        mouseButtons_ = buttons;
+        return;
+    }
+    // consecutive moves are merged; button changes are kept apart
+    if (cond == 1 && !mouseQueue_.empty() && mouseQueue_.back().cond == 1) {
+        mouseQueue_.back().x = x;
+        mouseQueue_.back().y = y;
+        return;
+    }
+    if (mouseQueue_.size() < 64) mouseQueue_.push_back({cond, x, y, buttons});
 }
 
 void DosHost::saveForCallback() {
@@ -822,8 +862,14 @@ void DosHost::saveForCallback() {
 // Calls the int 33h/0Ch handler as the mouse driver would from its interrupt:
 // the interrupted state is saved on the stack and restored by the stub at kCallbackRet.
 bool DosHost::deliverMouse() {
-    const uint32_t cond = mousePending_ & mouseHandlerMask_;
-    mousePending_ = 0;
+    if (mouseQueue_.empty()) return false;
+    const MouseEvent ev = mouseQueue_.front();
+    mouseQueue_.pop_front();
+    // function 03h reports the state of the last delivered event
+    mouseX_ = ev.x;
+    mouseY_ = ev.y;
+    mouseButtons_ = ev.buttons;
+    const uint32_t cond = ev.cond & mouseHandlerMask_;
     if (!cond || !mouseHandlerOff_) return false;
     saveForCallback();
     cpu_.push(kSelCode);
@@ -929,7 +975,7 @@ void DosHost::advance(double ms) {
             return;
         }
     }
-    if (mousePending_ && deliverMouse()) return;
+    if (!mouseQueue_.empty() && deliverMouse()) return;
     if (!keys_.empty() && pmVectors_.count(9)) {
         lastScan_ = keys_.front();
         keys_.pop_front();

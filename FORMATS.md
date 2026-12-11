@@ -276,8 +276,9 @@ Ricavato avviando il gioco nella VM (`aotvm boot`):
 - avvio Watcom: `int 21h AH=30h` (con `ebx='PHAR'`), poi `AX=FF00h DX=0078h` per riconoscere DOS/4GW, `int 31h/0006h`
   per la base di `DS`, PSP in `ES`, ambiente al PSP `+0x2C`;
 - `0x10110` legge `AOT.INI` (13 byte: sei `u16` copiati in dati `+0x20..+0x2A`, poi la lettera del CD-ROM in
-  `+0x232A2`); senza file stampa "Installation error!" ed esce. La lingua è in dati `+0x57740` (100 → 2 al primo
-  avvio) e sceglie la lettera dei file `DATAx`/`SENTSx` dalla tabella `"EJESIGFE"` in dati `+0x1018B`;
+  `+0x232A2`), poi un byte con la lingua; senza file stampa "Installation error!" ed esce. La lingua è in dati
+  `+0x57740`: vale 100 nell'eseguibile, diventa 2 (inglese) e poi viene letta dal 14° byte di `AOT.INI`
+  (1 J, 2 E, 3 S, 4 I, 5 G, 6 F; `0x11020` sceglie anche i messaggi di errore); sceglie la lettera dei file `DATAx`/`SENTSx` dalla tabella `"EJESIGFE"` in dati `+0x1018B`;
 - poi `DIG.INI` (driver audio Miles: se manca, niente suono), un gestore dell'IRQ 1 (`0x1E620`, porta `0x60`),
   modo 13h per il logo e `INTRO.AN`, VESA `110h` (640×480×15 bit, finestra a banchi da 64 KB a `0xA0000`),
   `int 33h/0Ch` con gestore `0x14EA0` (salva x, y e pulsanti in dati `+0x29C`, `+0x2A0`, `+0x284/+0x288`; la posizione

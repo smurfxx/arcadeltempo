@@ -31,7 +31,7 @@ Android è previsto: i file vengono letti con `SDL_RWops`, che su Android funzio
 ### Il gioco originale (`aotplay`)
 
 ```
-aotplay [CARTELLA_DEL_GIOCO] [--save CARTELLA] [--scale N] [--nosound] [--seconds S --screenshot FILE.bmp]
+aotplay [CARTELLA_DEL_GIOCO] [--save CARTELLA] [--scale N] [--lang E|I|F|G|S|J] [--nosound] [--seconds S --screenshot FILE.bmp]
 ```
 
 Avvia `AOT.EX_` della copia del gioco nell'interprete x86, con DOS, DOS/4GW, BIOS, VESA, mouse, tastiera, timer
@@ -39,7 +39,8 @@ e audio Miles emulati in C++ (vedi sotto). Si gioca con mouse e tastiera come in
 I file che il gioco crea (salvataggi, `AOT.INI`) vanno nella cartella delle preferenze dell'utente
 (`%APPDATA%\Trecision\ArkOfTime` su Windows) o in quella indicata con `--save`: la cartella del gioco viene solo letta.
 `--seconds` esegue S secondi di gioco senza finestra e salva l'ultima schermata (per i test).
-Audio: musica dei filmati, suoni d'ambiente, effetti e parlato, mixati a 22 050 Hz stereo; `--nosound` lo disattiva.
+Lingua dei testi: quella del sistema (italiano su un Windows italiano), oppure `--lang`; il parlato resta quello del
+CD (inglese in questa copia). Audio: musica dei filmati, suoni d'ambiente, effetti e parlato, mixati a 22 050 Hz stereo; `--nosound` lo disattiva.
 
 ### Il visualizzatore (`aot`)
 
@@ -106,7 +107,9 @@ Che cosa usa il gioco:
   due volumi 0–100, ?) e la lettera del CD-ROM. Se manca, l'host ne crea uno con il suono disattivato;
 - tastiera: un proprio gestore dell'IRQ 1 (`int 9` → `0x1E620`) che legge la porta `0x60`;
 - mouse: un gestore eventi (`int 33h/0Ch` → `0x14EA0`, chiamata lontana con `retf`); l'area impostata con
-  `07h/08h` è 8 volte la risoluzione e il gioco divide per 8;
+  `07h/08h` è 8 volte la risoluzione e il gioco divide per 8. Il gestore guarda lo stato dei pulsanti passato a ogni
+  chiamata, quindi gli eventi vanno consegnati uno alla volta: un clic rapido è una pressione e poi un rilascio;
+- lingua: indice nel 14° byte di `AOT.INI` (1 J, 2 E, 3 S, 4 I, 5 G, 6 F), letto all'avvio;
 - tempo: il contatore 0 del PIT letto con il comando di latch (`0x1F190`) più il contatore BIOS a `0040:006C`;
   con l'audio attivo, invece, i tick di un timer Miles a 200 Hz (callback `0x18D20`, che fa anche le dissolvenze);
 - audio: il gioco lo attiva solo se riesce ad aprire `DIG.INI` (l'host ne crea uno). Le funzioni `AIL_*` di Miles
@@ -123,7 +126,7 @@ Prove (`aotvm`):
   le schermate. Risultato: logo Trecision, filmato iniziale, prima stanza (l'ufficio) con Simon che cammina fino al
   punto cliccato; Esc apre "Are you sure you want to quit (y/n)?".
   Altre variabili: `AOTVM_WAV=file.wav` salva tutto l'audio prodotto, `AOTVM_NOSOUND=1` lo disattiva,
-  `AOTVM_WATCH="19FF0,1A040"` conta quante volte vengono eseguiti quegli indirizzi, `AOTVM_VERBOSE=1` registra file
+  `AOTVM_WATCH="19FF0,1A040"` conta quante volte vengono eseguiti quegli indirizzi, `AOTVM_LANG=I` sceglie la lingua dei testi, `AOTVM_VERBOSE=1` registra file
   aperti, porte e campioni avviati. Con l'audio: musica del filmato iniziale, ambiente dell'ufficio con dissolvenza
   in entrata, dialogo con Kendal con le battute parlate e il testo che avanza alla fine di ciascuna.
 

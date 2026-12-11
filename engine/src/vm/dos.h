@@ -39,6 +39,10 @@ public:
     const uint16_t* screen();
 
     // Settings written to AOT.INI (normally created by the installer) when it is missing.
+    // Text language: E, I, F, G (D), S, J; 0 keeps what AOT.INI says (English by default).
+    // Speech exists only in the language of the CD (English here).
+    char language = 0;
+    static int languageIndex(char letter);
     bool sound = true;  // music, effects and speech through the native Miles API (vm/miles.*)
     // Mixed audio (22050 Hz, stereo, 16-bit) produced since the last call.
     void takeAudio(std::vector<int16_t>& out) {
@@ -112,7 +116,14 @@ private:
     // int 33h function 0Ch event handler (protected-mode far procedure)
     uint16_t mouseHandlerSel_ = 0;
     uint32_t mouseHandlerOff_ = 0, mouseHandlerMask_ = 0;
-    uint32_t mousePending_ = 0;  // condition bits not yet delivered
+    // Events not yet delivered, one per handler call: the game's handler looks at the
+    // button state passed with each call, so a quick click must arrive as two calls.
+    struct MouseEvent {
+        uint32_t cond;
+        int x, y, buttons;
+    };
+    std::deque<MouseEvent> mouseQueue_;
+    int inX_ = 320, inY_ = 240, inButtons_ = 0;  // latest host state
     bool deliverMouse();
     void saveForCallback();  // iret frame and registers, restored by the stub at kCallbackRet
     std::unique_ptr<Miles> miles_;

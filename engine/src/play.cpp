@@ -2,7 +2,11 @@
 // user's AOT.EX_ at runtime) with DOS, DOS/4GW, BIOS, VESA, mouse, keyboard and timer
 // provided natively, shown in an SDL window.
 //
-//   aotplay [GAME_DIR] [--save DIR] [--scale N] [--nosound] [--seconds S --screenshot FILE.bmp]
+//   aotplay [GAME_DIR] [--save DIR] [--scale N] [--lang E|I|F|G|S|J] [--nosound]
+//           [--seconds S --screenshot FILE.bmp]
+//
+// --lang picks the language of the texts (default: the system's, if the game has it);
+// the speech is the one on the CD.
 //
 // --seconds/--screenshot run without a window for S seconds of emulated time and
 // save the last screen (for tests).
@@ -89,6 +93,24 @@ int pcScancode(SDL_Scancode s) {
     }
 }
 
+// Text language from the system locale: Italian, French, German, Spanish, Japanese or English.
+char systemLanguage() {
+    char lang = 'E';
+    if (SDL_Locale* loc = SDL_GetPreferredLocales()) {
+        for (SDL_Locale* l = loc; l->language; l++) {
+            const std::string code = l->language;
+            const char found = code == "it" ? 'I' : code == "fr" ? 'F' : code == "de" ? 'G' : code == "es" ? 'S'
+                             : code == "ja" ? 'J' : code == "en" ? 'E' : 0;
+            if (found) {
+                lang = found;
+                break;
+            }
+        }
+        SDL_free(loc);
+    }
+    return lang;
+}
+
 void saveBmp(const std::string& path, const uint16_t* px, int w, int h) {
     SDL_Surface* s = SDL_CreateRGBSurfaceWithFormatFrom(const_cast<uint16_t*>(px), w, h, 16, w * 2, SDL_PIXELFORMAT_RGB555);
     if (!s) return;
@@ -103,7 +125,7 @@ struct Game {
     std::unique_ptr<DosHost> dos;
     double carryMs = 0;
 
-    bool start(const std::string& root, const std::string& saveDir, bool sound) {
+    bool start(const std::string& root, const std::string& saveDir, bool sound, char language) {
         Bytes exe;
         std::string err;
         if (!readAll(root + "/AOT.EX_", exe)) {
@@ -118,6 +140,7 @@ struct Game {
         dos = std::make_unique<DosHost>(cpu, img, root, saveDir);
         dos->log = [](const std::string& s) { std::printf("%s\n", s.c_str()); };
         dos->sound = sound;
+        dos->language = language;
         dos->boot();
         return true;
     }
@@ -147,6 +170,7 @@ int main(int argc, char** argv) {
     int scale = 2;
     double seconds = 0;
     bool sound = true;
+    char language = 0;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         if (a == "--save" && i + 1 < argc) saveDir = argv[++i];
@@ -154,6 +178,7 @@ int main(int argc, char** argv) {
         else if (a == "--seconds" && i + 1 < argc) seconds = std::atof(argv[++i]);
         else if (a == "--screenshot" && i + 1 < argc) shot = argv[++i];
         else if (a == "--nosound") sound = false;
+        else if (a == "--lang" && i + 1 < argc) language = argv[++i][0];
         else root = a;
     }
     if (saveDir.empty()) {
@@ -163,7 +188,8 @@ int main(int argc, char** argv) {
     }
 
     Game game;
-    if (!game.start(root, saveDir, sound)) return 1;
+    if (!language) language = systemLanguage();
+    if (!game.start(root, saveDir, sound, language)) return 1;
 
     if (seconds > 0) {  // headless test run
         game.run(seconds * 1000);
@@ -204,6 +230,12 @@ int main(int argc, char** argv) {
     int texW = 0, texH = 0;
 
     int buttons = 0, mx = 0, my = 0;
+    // every motion and button change goes to the game: a quick click is a press and a release
+    // (window coordinates are already screen pixels thanks to the logical size)
+    auto sendMouse = [&]() {
+        const int sh = game.dos->screenH();
+        game.dos->mouseEvent(mx, sh == 200 ? my * 200 / 240 : my, buttons);
+    };
     Uint64 last = SDL_GetPerformanceCounter();
     bool quit = false;
     while (!quit && game.cpu.ok()) {
@@ -223,6 +255,7 @@ int main(int argc, char** argv) {
                 case SDL_MOUSEMOTION:
                     mx = e.motion.x;
                     my = e.motion.y;
+                    sendMouse();
                     break;
                 case SDL_MOUSEBUTTONDOWN:
                 case SDL_MOUSEBUTTONUP: {
@@ -230,13 +263,11 @@ int main(int argc, char** argv) {
                     buttons = e.type == SDL_MOUSEBUTTONDOWN ? (buttons | bit) : (buttons & ~bit);
                     mx = e.button.x;
                     my = e.button.y;
+                    sendMouse();
                     break;
                 }
             }
         }
-        // window coordinates are already screen pixels thanks to the logical size
-        const int sh = game.dos->screenH();
-        game.dos->mouseEvent(mx, sh == 200 ? my * 200 / 240 : my, buttons);
 
         const Uint64 now = SDL_GetPerformanceCounter();
         double ms = double(now - last) * 1000.0 / double(SDL_GetPerformanceFrequency());
