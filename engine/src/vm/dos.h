@@ -43,6 +43,9 @@ public:
     // Speech exists only in the language of the CD (English here).
     char language = 0;
     static int languageIndex(char letter);
+    // Subtitles in the movies from the start. The game shows them only without sound
+    // (F1 toggles them): useful when the texts are not in the language of the speech.
+    bool movieSubtitles = false;
     bool sound = true;  // music, effects and speech through the native Miles API (vm/miles.*)
     // Mixed audio (22050 Hz, stereo, 16-bit) produced since the last call.
     void takeAudio(std::vector<int16_t>& out) {

@@ -2,17 +2,20 @@
 // user's AOT.EX_ at runtime) with DOS, DOS/4GW, BIOS, VESA, mouse, keyboard and timer
 // provided natively, shown in an SDL window.
 //
-//   aotplay [GAME_DIR] [--save DIR] [--scale N] [--lang E|I|F|G|S|J] [--nosound]
+//   aotplay [GAME_DIR] [--save DIR] [--scale N] [--fullscreen] [--lang E|I|F|G|S|J] [--subtitles on|off] [--nosound]
 //           [--seconds S --screenshot FILE.bmp]
 //
 // --lang picks the language of the texts (default: the system's, if the game has it);
-// the speech is the one on the CD.
+// the speech is the one on the CD. Movie subtitles start on when the texts are not in English
+// (the language of the speech), --subtitles overrides; F1 toggles them during a movie. F11 or Alt+Enter switch between window and full screen.
+// The window starts at the largest whole multiple of 640x480 that fits the screen.
 //
 // --seconds/--screenshot run without a window for S seconds of emulated time and
 // save the last screen (for tests).
 #include <SDL.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <memory>
 #include <cstdlib>
@@ -125,7 +128,7 @@ struct Game {
     std::unique_ptr<DosHost> dos;
     double carryMs = 0;
 
-    bool start(const std::string& root, const std::string& saveDir, bool sound, char language) {
+    bool start(const std::string& root, const std::string& saveDir, bool sound, char language, bool subtitles) {
         Bytes exe;
         std::string err;
         if (!readAll(root + "/AOT.EX_", exe)) {
@@ -141,6 +144,7 @@ struct Game {
         dos->log = [](const std::string& s) { std::printf("%s\n", s.c_str()); };
         dos->sound = sound;
         dos->language = language;
+        dos->movieSubtitles = subtitles;
         dos->boot();
         return true;
     }
@@ -167,10 +171,12 @@ struct Game {
 
 int main(int argc, char** argv) {
     std::string root = ".", saveDir, shot;
-    int scale = 2;
+    int scale = 0;  // 0: as large as fits
+    bool fullscreen = false;
     double seconds = 0;
     bool sound = true;
     char language = 0;
+    int subtitles = -1;  // -1: on when the texts are not in English
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         if (a == "--save" && i + 1 < argc) saveDir = argv[++i];
@@ -178,7 +184,9 @@ int main(int argc, char** argv) {
         else if (a == "--seconds" && i + 1 < argc) seconds = std::atof(argv[++i]);
         else if (a == "--screenshot" && i + 1 < argc) shot = argv[++i];
         else if (a == "--nosound") sound = false;
+        else if (a == "--fullscreen") fullscreen = true;
         else if (a == "--lang" && i + 1 < argc) language = argv[++i][0];
+        else if (a == "--subtitles" && i + 1 < argc) subtitles = std::string(argv[++i]) == "on" ? 1 : 0;
         else root = a;
     }
     if (saveDir.empty()) {
@@ -189,7 +197,8 @@ int main(int argc, char** argv) {
 
     Game game;
     if (!language) language = systemLanguage();
-    if (!game.start(root, saveDir, sound, language)) return 1;
+    if (subtitles < 0) subtitles = std::toupper(uint8_t(language)) != 'E';
+    if (!game.start(root, saveDir, sound, language, subtitles != 0)) return 1;
 
     if (seconds > 0) {  // headless test run
         game.run(seconds * 1000);
@@ -199,12 +208,20 @@ int main(int argc, char** argv) {
         return game.failed() ? 1 : 0;
     }
 
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");  // real pixels, not a blurry stretch
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) != 0) {
         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return 1;
     }
+    if (scale <= 0) {
+        SDL_Rect usable{0, 0, 1280, 960};
+        SDL_GetDisplayUsableBounds(0, &usable);
+        scale = std::max(1, std::min(usable.w / 640, (usable.h - 40) / 480));  // 40: title bar
+    }
     SDL_Window* win = SDL_CreateWindow("Ark of Time", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640 * scale,
-                                       480 * scale, SDL_WINDOW_RESIZABLE);
+                                       480 * scale,
+                                       SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI |
+                                           (fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
     SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
     if (!win || !ren) {
@@ -236,9 +253,74 @@ int main(int argc, char** argv) {
         const int sh = game.dos->screenH();
         game.dos->mouseEvent(mx, sh == 200 ? my * 200 / 240 : my, buttons);
     };
+    // AOTPLAY_EVENTS (tests): "seconds:what[:x:y]" separated by commas, what = m (move),
+    // l / L (left down / up), r / R (right), k<hex> (key, SDL scancode), s (save aotplay-N.bmp), q (quit);
+    // x, y are window coordinates. The events go through SDL like real ones.
+    struct Scripted {
+        double t;
+        std::string what;
+        int x, y;
+    };
+    std::vector<Scripted> script;
+    if (const char* ev = std::getenv("AOTPLAY_EVENTS")) {
+        std::string all = ev;
+        size_t pos = 0;
+        while (pos < all.size()) {
+            const size_t comma = all.find(',', pos);
+            std::string item = all.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
+            pos = comma == std::string::npos ? all.size() : comma + 1;
+            Scripted sc{0, "", 0, 0};
+            char what[16] = {};
+            if (std::sscanf(item.c_str(), "%lf:%15[^:]:%d:%d", &sc.t, what, &sc.x, &sc.y) >= 2) {
+                sc.what = what;
+                script.push_back(sc);
+            }
+        }
+    }
+    size_t nextScripted = 0;
+    int shots = 0;
+    const Uint64 start = SDL_GetPerformanceCounter();
+
     Uint64 last = SDL_GetPerformanceCounter();
     bool quit = false;
     while (!quit && game.cpu.ok()) {
+        const double elapsed = double(SDL_GetPerformanceCounter() - start) / double(SDL_GetPerformanceFrequency());
+        while (nextScripted < script.size() && script[nextScripted].t <= elapsed) {
+            const Scripted& sc = script[nextScripted++];
+            SDL_Event ev{};
+            const char w = sc.what[0];
+            if (w == 'm') {
+                ev.type = SDL_MOUSEMOTION;
+                ev.motion.windowID = SDL_GetWindowID(win);
+                ev.motion.x = sc.x;
+                ev.motion.y = sc.y;
+            } else if (w == 'l' || w == 'L' || w == 'r' || w == 'R') {
+                ev.type = (w == 'l' || w == 'r') ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+                ev.button.windowID = SDL_GetWindowID(win);
+                ev.button.button = (w == 'l' || w == 'L') ? SDL_BUTTON_LEFT : SDL_BUTTON_RIGHT;
+                ev.button.x = sc.x;
+                ev.button.y = sc.y;
+            } else if (w == 'k') {
+                const int code = int(std::strtol(sc.what.c_str() + 1, nullptr, 16));
+                for (Uint32 type : {Uint32(SDL_KEYDOWN), Uint32(SDL_KEYUP)}) {
+                    SDL_Event k{};
+                    k.type = type;
+                    k.key.windowID = SDL_GetWindowID(win);
+                    k.key.keysym.scancode = SDL_Scancode(code);
+                    SDL_PushEvent(&k);
+                }
+                continue;
+            } else if (w == 's') {
+                if (game.dos->graphics())
+                    saveBmp("aotplay-" + std::to_string(shots++) + ".bmp", game.dos->screen(), game.dos->screenW(),
+                            game.dos->screenH());
+                continue;
+            } else if (w == 'q') {
+                quit = true;
+                continue;
+            }
+            SDL_PushEvent(&ev);
+        }
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             switch (e.type) {
@@ -246,6 +328,16 @@ int main(int argc, char** argv) {
                 case SDL_KEYDOWN:
                 case SDL_KEYUP: {
                     if (e.key.repeat) break;
+                    // F11 / Alt+Enter: window <-> full screen (not passed to the game)
+                    const bool toggle = e.key.keysym.scancode == SDL_SCANCODE_F11 ||
+                                        (e.key.keysym.scancode == SDL_SCANCODE_RETURN && (e.key.keysym.mod & KMOD_ALT));
+                    if (toggle) {
+                        if (e.type == SDL_KEYDOWN) {
+                            fullscreen = !fullscreen;
+                            SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+                        }
+                        break;
+                    }
                     const int code = pcScancode(e.key.keysym.scancode);
                     if (!code) break;
                     if (code & 0x100) game.dos->keyEvent(0xE0);

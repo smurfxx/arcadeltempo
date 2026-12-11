@@ -283,6 +283,9 @@ Ricavato avviando il gioco nella VM (`aotvm boot`):
   modo 13h per il logo e `INTRO.AN`, VESA `110h` (640×480×15 bit, finestra a banchi da 64 KB a `0xA0000`),
   `int 33h/0Ch` con gestore `0x14EA0` (salva x, y e pulsanti in dati `+0x29C`, `+0x2A0`, `+0x284/+0x288`; la posizione
   viene divisa per i fattori in `+0x2A8`/`+0x2AA`, cioè 8);
+- filmati (`0x1D2A0`): i sottotitoli del filmato iniziale sono tabelle di voci da 0x18 byte (quattro righe, inizio e
+  fine in tick da ~1/200 s) in dati `+0x300` (E), `+0x870` (S), `+0xDC8` (I), `+0x1338` (G), `+0x18A8` (F), scelte con
+  la lingua; vengono mostrati solo se `[ebp-1Ch]` è 0, cioè senza audio, e il tasto F1 (codice `0xF1`) li alterna;
 - tempo: `0x1F18E` legge il contatore 0 del PIT dopo il latch e vi aggiunge il contatore BIOS `0040:006C` × 256.
 
 ### Audio (Miles Sound System 3.50F)

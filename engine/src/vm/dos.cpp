@@ -98,6 +98,15 @@ void DosHost::boot(const std::string& tail) {
     cpu_.setSreg(Cpu::GS_, 0);
     fs::create_directories(saveDir_);
     writeIni();
+    if (movieSubtitles) {
+        // movie player 0x1D2A0: "xor eax,eax; mov al,[sound flag]; mov [ebp-1Ch],eax" sets the
+        // subtitles off when there is sound. Without the load (5 NOPs) they start on.
+        const uint32_t at = img_.code(0x1D2BC);
+        if (mem_.r8(at) == 0xA0 && mem_.r8(at - 2) == 0x31 && mem_.r8(at + 5) == 0x89)
+            for (uint32_t i = 0; i < 5; i++) mem_.w8(at + i, 0x90);
+        else
+            note("sottotitoli dei filmati: codice diverso dal previsto, non modificato");
+    }
     if (sound) {
         miles_ = std::make_unique<Miles>(cpu_, img_);
         if (verbose) miles_->log = [this](const char* m) { note("%s", m); };
