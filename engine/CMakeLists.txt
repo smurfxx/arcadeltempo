@@ -10,6 +10,14 @@ endif()
 # SDL2: system package on Linux (libsdl2-dev), or pass
 # -DCMAKE_PREFIX_PATH=<SDL2-devel>/x86_64-w64-mingw32 on Windows.
 find_package(SDL2 REQUIRED CONFIG)
+if(NOT TARGET SDL2::SDL2)
+  # older sdl2-config.cmake (e.g. Debian/Ubuntu before SDL 2.0.20) only sets variables
+  add_library(SDL2::SDL2 INTERFACE IMPORTED)
+  string(STRIP "${SDL2_LIBRARIES}" _sdl2_libs)
+  set_target_properties(SDL2::SDL2 PROPERTIES
+    INTERFACE_INCLUDE_DIRECTORIES "${SDL2_INCLUDE_DIRS}"
+    INTERFACE_LINK_LIBRARIES "${_sdl2_libs}")
+endif()
 
 add_executable(aot
   src/main.cpp

@@ -4,6 +4,7 @@
 
 #include <cctype>
 
+#include "fsutil.h"
 #include "unpack.h"
 
 const ArchiveList kRoomArchives = {"AOT1", "AOT2", "AOT3", "AOT4", "AOT5", "AOT6", "AOT7", "AOT8"};
@@ -51,11 +52,9 @@ bool TafArchive::read(const std::string& name, Bytes& out) const {
 }
 
 bool Resources::open(const std::string& root, std::string& err) {
-    std::string dir = root;
-    if (!dir.empty() && dir.back() != '/' && dir.back() != '\\') dir += '/';
     for (const char* n : kArchiveNames) {
         auto a = std::make_unique<TafArchive>();
-        if (a->open(dir + n + ".TAF")) arcs_[n] = std::move(a);
+        if (a->open(findFileNoCase(root, std::string(n) + ".TAF"))) arcs_[n] = std::move(a);
     }
     if (!arcs_.count("AOTS") || !arcs_.count("AOT0")) {
         err = "AOTS.TAF / AOT0.TAF non trovati in '" + root + "'";

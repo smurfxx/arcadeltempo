@@ -11,6 +11,7 @@
 #include <string>
 
 #include "archive.h"
+#include "fsutil.h"
 #include "gamedata.h"
 #include "model3d.h"
 #include "render.h"
@@ -174,7 +175,7 @@ struct Viewer {
 
 int main(int argc, char* argv[]) {
     std::string root = argc > 1 ? argv[1] : "";
-    if (root.empty()) root = fileExists("AOTS.TAF") ? "." : "..";
+    if (root.empty()) root = fileExists(findFileNoCase(".", "AOTS.TAF")) ? "." : "..";
 
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());

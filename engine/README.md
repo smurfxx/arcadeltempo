@@ -17,12 +17,27 @@ cmake --build build
 
 `SDL2.dll` viene copiata accanto a `aot.exe`.
 
-**Debian/Ubuntu**:
+**Debian/Ubuntu** (non ancora provato su una macchina Linux vera):
 
 ```
-sudo apt install build-essential cmake libsdl2-dev
-cmake -S engine -B build && cmake --build build
+sudo apt install build-essential cmake libsdl2-dev git
+git clone https://github.com/smurfxx/arcadeltempo.git
+cd arcadeltempo
+cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
 ```
+
+Servono i file del CD originale in una cartella: copiati (`cp -r /media/cdrom/. ~/giochi/ArkOfTime`) o il CD montato
+direttamente. Maiuscole e minuscole nei nomi non contano (`aot.ex_` va bene come `AOT.EX_`). Poi:
+
+```
+./build/aotplay ~/giochi/ArkOfTime
+```
+
+I salvataggi e `AOT.INI` vanno in `~/.local/share/Trecision/ArkOfTime/`. La lingua dei testi viene dalle
+impostazioni locali (`LANG=it_IT.UTF-8` → italiano), oppure `--lang I`. Per una prova senza finestra:
+`SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ./build/aotplay ~/giochi/ArkOfTime --seconds 60 --screenshot prova.bmp`.
+Con SDL più vecchie della 2.0.20 il CMake crea da sé il target `SDL2::SDL2`.
 
 Android è previsto: i file vengono letti con `SDL_RWops`, che su Android funziona anche con gli asset.
 
@@ -152,7 +167,7 @@ Prove (`aotvm`):
 ## Da fare / da verificare
 
 - audio: volume e pan degli effetti vanno confrontati con il DOS (il mixer è lineare, senza interpolazione);
-- `aotplay` su Linux e Android (tocco come mouse) e prova di una partita intera;
+- `aotplay` provato su Linux (Debian/Ubuntu); Android (tocco come mouse); prova di una partita intera;
 - posizione verticale della stanza sullo schermo 640×480 (ora in alto) e interfaccia sotto;
 - velocità reale delle animazioni (ora 12 fps) e quali oggetti sono visibili all'inizio;
 - illuminazione con le luci della stanza (ora una luce fissa);

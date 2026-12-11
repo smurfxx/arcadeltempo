@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "../src/archive.h"
+#include "../src/fsutil.h"
 #include "../src/unpack.h"
 #include "../src/vm/cpu.h"
 #include "../src/vm/dos.h"
@@ -50,7 +51,7 @@ struct Vm {
     bool load(const std::string& root) {
         Bytes exe;
         std::string err;
-        if (!readFile(root + "/AOT.EX_", exe)) {
+        if (!readFile(findFileNoCase(root, "AOT.EX_"), exe)) {
             std::fprintf(stderr, "AOT.EX_ non trovato\n");
             return false;
         }
@@ -74,7 +75,7 @@ int testUnpack(Vm& vm, Resources& res, const std::string& root) {
         Bytes raw, native;
         if (!a->read(e.name, native)) continue;  // unpacked by the native code
         // the packed bytes, read straight from the file
-        FILE* f = std::fopen((root + "/AOT0.TAF").c_str(), "rb");
+        FILE* f = std::fopen(findFileNoCase(root, "AOT0.TAF").c_str(), "rb");
         if (!f) return 1;
         raw.resize(e.size);
         std::fseek(f, long(e.offset), SEEK_SET);

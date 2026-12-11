@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "bytes.h"
+#include "fsutil.h"
 #include "vm/cpu.h"
 #include "vm/dos.h"
 #include "vm/le.h"
@@ -131,7 +132,7 @@ struct Game {
     bool start(const std::string& root, const std::string& saveDir, bool sound, char language, bool subtitles) {
         Bytes exe;
         std::string err;
-        if (!readAll(root + "/AOT.EX_", exe)) {
+        if (!readAll(findFileNoCase(root, "AOT.EX_"), exe)) {
             std::fprintf(stderr, "AOT.EX_ non trovato in %s\n", root.c_str());
             return false;
         }
