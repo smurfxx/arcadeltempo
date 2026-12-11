@@ -4,14 +4,20 @@
 //                                of AOT0.TAF and compare with the native one
 //   aotvm GAME_DIR init [FLAG]   load DATA, run the state initialisation 0x4A7F2 (or the function at FLAG)
 //                                and print what it changes in the object table
+//   aotvm GAME_DIR boot [SECONDS] [SAVE_DIR]
+//                                start AOT.EXE from its entry point with the native DOS/DPMI host
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <array>
+#include <map>
+#include <vector>
 
 #include "../src/archive.h"
 #include "../src/unpack.h"
 #include "../src/vm/cpu.h"
+#include "../src/vm/dos.h"
 #include "../src/vm/le.h"
 
 namespace {
@@ -23,7 +29,7 @@ const uint32_t kTables[14][2] = {
     {0x72AC8, 0x12C},  {0x4EE78, 0x1100}, {0x72F64, 0x32A},  {0x230AC, 0xF4},
 };
 const uint32_t kObjects = 0x73B0C, kObjRec = 0x22, kObjCount = 0x7C2E / 0x22;
-const uint32_t kStack = 0x1F00000;
+const uint32_t kStack = 0x00F00000;
 
 bool readFile(const std::string& path, Bytes& out) {
     FILE* f = std::fopen(path.c_str(), "rb");
@@ -55,7 +61,7 @@ struct Vm {
         std::printf("LE: codice %08X+%X, dati %08X+%X, %d rilocazioni\n", img.objects[0].base, img.objects[0].size,
                     img.objects[1].base, img.objects[1].size, img.fixups);
         cpu.r[ESP] = kStack;
-        cpu.hook(0x4E968, [](Cpu&) {}, 4);  // __CHK stack probe
+        cpu.hook(img.code(0x4E968), [](Cpu&) {}, 4);  // __CHK stack probe
         return true;
     }
 };
@@ -77,12 +83,12 @@ int testUnpack(Vm& vm, Resources& res, const std::string& root) {
         if (got != raw.size() || !isPacked(raw)) continue;
         const uint32_t outSize = rd32(&raw[4]);
         if (raw.size() - 8 >= outSize) continue;  // stored, nothing to decode
-        const uint32_t src = 0x400000, dst = 0x1000000;
+        const uint32_t src = 0x200000, dst = 0x600000;
         vm.mem.write(src, raw.data() + 8, uint32_t(raw.size() - 8));
         std::memset(vm.mem.ptr(dst, outSize + 64), 0, outSize + 64);
         vm.cpu.r[ESP] = kStack;
         const uint64_t s0 = vm.cpu.steps;
-        vm.cpu.call(0x1B5B0, src, uint32_t(raw.size() - 8), dst, 0);
+        vm.cpu.call(vm.img.code(0x1B5B0), src, uint32_t(raw.size() - 8), dst, 0);
         steps += vm.cpu.steps - s0;
         if (!vm.cpu.ok()) {
             std::printf("  %s: errore %s\n", e.name.c_str(), vm.cpu.error().c_str());
@@ -111,12 +117,12 @@ int testInit(Vm& vm, Resources& res, int flag) {
     Bytes before(kObjCount * kObjRec);
     vm.mem.read(vm.img.data(kObjects), before.data(), uint32_t(before.size()));
     const LeObject dobj = vm.img.objects[1];
-    std::printf("indirizzo scritto dalla prima istruzione di init: %08X\n", vm.mem.r32(0x4A80A + 2));
+    std::printf("indirizzo scritto dalla prima istruzione di init: %08X\n", vm.mem.r32(vm.img.code(0x4A80A) + 2));
     if (std::getenv("AOTVM_ZERO"))  // wipe the tables to see what init writes
         for (const auto& t : kTables) std::memset(vm.mem.ptr(vm.img.data(t[0]), t[1]), 0, t[1]);
     Bytes dataBefore(dobj.size);
     vm.mem.read(dobj.base, dataBefore.data(), dobj.size);
-    vm.cpu.call(flag ? uint32_t(flag) : 0x4A7F2u);
+    vm.cpu.call(vm.img.code(flag ? uint32_t(flag) : 0x4A7F2u));
     if (!vm.cpu.ok()) {
         std::printf("errore: %s\n", vm.cpu.error().c_str());
         return 1;
@@ -150,6 +156,143 @@ int testInit(Vm& vm, Resources& res, int flag) {
     return 0;
 }
 
+void saveBmp(const std::string& path, const uint16_t* px, int w, int h) {
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) return;
+    const uint32_t row = uint32_t(w) * 3, size = 54 + row * h;
+    uint8_t hdr[54] = {'B', 'M'};
+    auto put32 = [&](int o, uint32_t v) { for (int i = 0; i < 4; i++) hdr[o + i] = uint8_t(v >> (8 * i)); };
+    put32(2, size);
+    put32(10, 54);
+    put32(14, 40);
+    put32(18, uint32_t(w));
+    put32(22, uint32_t(h));
+    hdr[26] = 1;
+    hdr[28] = 24;
+    std::fwrite(hdr, 1, 54, f);
+    std::vector<uint8_t> line(row);
+    for (int y = h - 1; y >= 0; y--) {
+        for (int x = 0; x < w; x++) {
+            const uint16_t p = px[y * w + x];
+            const int r = (p >> 10) & 31, g = (p >> 5) & 31, b = p & 31;
+            line[x * 3] = uint8_t(b << 3 | b >> 2);
+            line[x * 3 + 1] = uint8_t(g << 3 | g >> 2);
+            line[x * 3 + 2] = uint8_t(r << 3 | r >> 2);
+        }
+        std::fwrite(line.data(), 1, row, f);
+    }
+    std::fclose(f);
+}
+
+// Starts AOT.EXE from its entry point and runs it for `seconds` of emulated time.
+int boot(Vm& vm, const std::string& root, double seconds, const std::string& saveDir) {
+    DosHost dos(vm.cpu, vm.img, root, saveDir);
+    dos.log = [](const std::string& s) { std::printf("  %s\n", s.c_str()); };
+    dos.verbose = std::getenv("AOTVM_VERBOSE") != nullptr;
+    dos.boot();
+    // recent instructions, printed on failure
+    std::vector<uint32_t> ring(64);
+    size_t ringPos = 0;
+    vm.cpu.trace = [&](Cpu& c) { ring[ringPos++ % ring.size()] = c.eip; };
+
+    // AOTVM_KEYS="3:01,3.1:81": scancodes (hex, set 1) to press at given seconds
+    std::vector<std::pair<double, int>> keys;
+    if (const char* k = std::getenv("AOTVM_KEYS")) {
+        std::string s = k;
+        size_t pos = 0;
+        while (pos < s.size()) {
+            const size_t comma = s.find(',', pos);
+            const std::string item = s.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
+            const size_t colon = item.find(':');
+            if (colon != std::string::npos)
+                keys.push_back({std::atof(item.substr(0, colon).c_str()), int(std::strtol(item.substr(colon + 1).c_str(), nullptr, 16))});
+            pos = comma == std::string::npos ? s.size() : comma + 1;
+        }
+    }
+    // AOTVM_SHOTS="5,10": extra screenshots at these seconds
+    std::vector<double> shots;
+    if (const char* k = std::getenv("AOTVM_SHOTS")) {
+        for (const char* p = k; *p;) {
+            shots.push_back(std::atof(p));
+            while (*p && *p != ',') p++;
+            if (*p) p++;
+        }
+    }
+    // AOTVM_MOUSE="8:320:300:1,8.2:320:300:0": seconds:x:y:buttons
+    std::vector<std::array<double, 4>> mouse;
+    if (const char* k = std::getenv("AOTVM_MOUSE")) {
+        std::array<double, 4> ev{};
+        int n = 0;
+        for (const char* p = k;;) {
+            ev[n++] = std::atof(p);
+            while (*p && *p != ':' && *p != ',') p++;
+            if (n == 4) {
+                mouse.push_back(ev);
+                n = 0;
+            }
+            if (!*p) break;
+            p++;
+        }
+    }
+    size_t nextKey = 0, nextShot = 0, nextMouse = 0;
+
+    const double instrPerMs = 20000;  // a fast Pentium
+    double clock = 0;
+    uint64_t next = vm.cpu.steps + 2000;
+    while (vm.cpu.ok() && clock < seconds * 1000) {
+        vm.cpu.step();
+        if (vm.cpu.steps >= next) {
+            next += 2000;
+            clock += 2000 / instrPerMs;
+            dos.advance(2000 / instrPerMs);
+            while (nextKey < keys.size() && keys[nextKey].first * 1000 <= clock) dos.keyEvent(uint8_t(keys[nextKey++].second));
+            while (nextMouse < mouse.size() && mouse[nextMouse][0] * 1000 <= clock) {
+                const auto& m = mouse[nextMouse++];
+                dos.mouseEvent(int(m[1]), int(m[2]), int(m[3]));
+            }
+            if (nextShot < shots.size() && shots[nextShot] * 1000 <= clock && dos.graphics()) {
+                char nm[32];
+                std::snprintf(nm, sizeof nm, "aotvm-%.1fs.bmp", shots[nextShot]);
+                const std::string name = nm;
+                saveBmp(name, dos.screen(), dos.screenW(), dos.screenH());
+                std::printf("  [%.1f s] schermo -> %s\n", clock / 1000, name.c_str());
+                nextShot++;
+            }
+        }
+    }
+    std::printf("tempo emulato %.2f s, %llu istruzioni\n", clock / 1000, (unsigned long long)vm.cpu.steps);
+    {
+        // where the code is now: the most recent instruction addresses
+        std::map<uint32_t, int> hist;
+        for (uint32_t a : ring) hist[vm.img.link(a)]++;
+        std::printf("indirizzi recenti:");
+        for (const auto& [a, n] : hist) std::printf(" %X", a);
+        std::printf("\n");
+    }
+    if (!vm.cpu.ok()) {
+        std::printf("arresto: %s (codice %08X)\n", vm.cpu.error().c_str(), vm.img.link(vm.cpu.eip));
+        std::printf("ultime istruzioni:");
+        for (size_t i = 0; i < 16; i++) std::printf(" %X", vm.img.link(ring[(ringPos + ring.size() - 16 + i) % ring.size()]));
+        std::printf("\nindirizzi di ritorno sullo stack:");
+        const LeObject& code = vm.img.objects[0];
+        int shown = 0;
+        for (uint32_t sp = vm.cpu.r[ESP]; shown < 12 && sp < vm.cpu.r[ESP] + 0x400; sp += 4) {
+            const uint32_t v = vm.mem.r32(sp);
+            if (v >= code.base && v < code.base + code.size) {
+                std::printf(" %X", vm.img.link(v));
+                shown++;
+            }
+        }
+        std::printf("\n");
+        vm.mem.clearFault();
+    }
+    if (dos.graphics()) {
+        saveBmp("aotvm-screen.bmp", dos.screen(), dos.screenW(), dos.screenH());
+        std::printf("schermo salvato in aotvm-screen.bmp\n");
+    }
+    return dos.exited() ? dos.exitCode() : (vm.cpu.ok() ? 0 : 1);
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -168,6 +311,7 @@ int main(int argc, char* argv[]) {
     if (!vm.load(root)) return 1;
     if (cmd == "unpack") return testUnpack(vm, res, root);
     if (cmd == "init") return testInit(vm, res, argc > 3 ? std::atoi(argv[3]) : 0);
+    if (cmd == "boot") return boot(vm, root, argc > 3 ? std::atof(argv[3]) : 20.0, argc > 4 ? argv[4] : "aotvm-save");
     std::fprintf(stderr, "comando sconosciuto\n");
     return 2;
 }

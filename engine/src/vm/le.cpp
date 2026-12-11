@@ -1,6 +1,6 @@
 #include "le.h"
 
-bool loadLE(const Bytes& d, Memory& mem, LeImage& img, std::string& err) {
+bool loadLE(const Bytes& d, Memory& mem, LeImage& img, std::string& err, uint32_t shift) {
     img = LeImage();
     if (d.size() < 0x40 || d[0] != 'M' || d[1] != 'Z') {
         err = "non e' un eseguibile MZ";
@@ -19,7 +19,7 @@ bool loadLE(const Bytes& d, Memory& mem, LeImage& img, std::string& err) {
     std::vector<uint32_t> pageObj(npages + 1, 0), pageVa(npages + 1, 0);
     for (uint32_t n = 0; n < nobj; n++) {
         const uint8_t* o = &d[objTab + n * 24];
-        const LeObject obj{rd32(o + 4), rd32(o)};
+        const LeObject obj{rd32(o + 4) + shift, rd32(o), rd32(o + 4)};
         const uint32_t firstPage = rd32(o + 12), count = rd32(o + 16);
         if (!mem.ptr(obj.base, obj.size)) {
             err = "oggetto LE fuori dalla memoria";

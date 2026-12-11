@@ -24,6 +24,11 @@ public:
     uint32_t eip = 0;
     uint32_t flags = 0x202;
     uint16_t sreg[6] = {0x28, 0x20, 0x28, 0x28, 0x28, 0x28};  // es cs ss ds fs gs
+    enum { ES_, CS_, SS_, DS_, FS_, GS_ };
+    // Segment selectors: all flat (base 0) unless given a base here (PSP, environment...).
+    void setSelector(uint16_t sel, uint32_t base);
+    uint32_t selectorBase(uint16_t sel) const;
+    void setSreg(int i, uint16_t v);
 
     // x87 (80-bit values are kept as double)
     double st[8] = {};
@@ -45,6 +50,9 @@ public:
     // Calls a function with the Watcom register convention and runs it to its return.
     uint32_t call(uint32_t addr, uint32_t a = 0, uint32_t d = 0, uint32_t b = 0, uint32_t c = 0);
     bool step();
+    // Delivers a hardware interrupt now: pushes an iret frame and jumps to the handler.
+    void interrupt(uint16_t sel, uint32_t handler);
+    bool interruptsEnabled() const { return (flags >> 9) & 1; }
     bool ok() const { return error_.empty(); }
     const std::string& error() const { return error_; }
     void fail(const std::string& msg);
@@ -63,7 +71,8 @@ private:
     struct Modrm {
         int mod, reg, rm;
         bool isReg;
-        uint32_t addr;
+        uint32_t addr;  // linear address (segment base + offset)
+        uint32_t off;   // offset only (lea)
     };
     struct HookEntry {
         Hook fn;
@@ -98,6 +107,12 @@ private:
     void fcompare(double a, double b);
     double fround(double v) const;
 
+    uint32_t segBase(int s) const { return segBase_[s]; }
+    uint32_t dataBase() const { return segBase_[segOverride_ >= 0 ? segOverride_ : DS_]; }
+
+    std::unordered_map<uint16_t, uint32_t> selectors_;
+    uint32_t segBase_[6] = {};
+    int segOverride_ = -1;
     std::vector<bool> hookBits_;
     std::unordered_map<uint32_t, HookEntry> hooks_;
     std::string error_;

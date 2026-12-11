@@ -27,6 +27,21 @@ void Cpu::hook(uint32_t addr, Hook fn, int popBytes) {
     hooks_[addr] = {std::move(fn), popBytes};
 }
 
+void Cpu::setSelector(uint16_t sel, uint32_t base) {
+    selectors_[sel] = base;
+    for (int i = 0; i < 6; i++) segBase_[i] = selectorBase(sreg[i]);
+}
+
+uint32_t Cpu::selectorBase(uint16_t sel) const {
+    auto it = selectors_.find(sel);
+    return it == selectors_.end() ? 0 : it->second;
+}
+
+void Cpu::setSreg(int i, uint16_t v) {
+    sreg[i] = v;
+    segBase_[i] = selectorBase(v);
+}
+
 void Cpu::fail(const std::string& msg) {
     if (!error_.empty()) return;
     char buf[64];
@@ -63,24 +78,32 @@ Cpu::Modrm Cpu::modrm() {
     m.reg = (b >> 3) & 7;
     m.rm = b & 7;
     m.isReg = m.mod == 3;
-    m.addr = 0;
+    m.addr = m.off = 0;
     if (m.isReg) return m;
     uint32_t a;
+    int seg = DS_;
     if (m.rm == 4) {
         const uint8_t sib = fetch8();
         const int scale = sib >> 6, index = (sib >> 3) & 7, base = sib & 7;
-        a = (base == 5 && m.mod == 0) ? fetch32() : r[base];
+        if (base == 5 && m.mod == 0) {
+            a = fetch32();
+        } else {
+            a = r[base];
+            if (base == ESP || base == EBP) seg = SS_;
+        }
         if (index != 4) a += r[index] << scale;
     } else if (m.rm == 5 && m.mod == 0) {
         a = fetch32();
     } else {
         a = r[m.rm];
+        if (m.rm == EBP) seg = SS_;
     }
     if (m.mod == 1)
         a += uint32_t(int32_t(int8_t(fetch8())));
     else if (m.mod == 2)
         a += fetch32();
-    m.addr = a;
+    m.off = a;
+    m.addr = a + segBase(segOverride_ >= 0 ? segOverride_ : seg);
     return m;
 }
 
@@ -328,23 +351,24 @@ void Cpu::group3(const Modrm& m, int sz) {
 bool Cpu::string(uint8_t op, int os, int rep) {
     const int sz = (op & 1) ? os : 8;
     const int step = (flag(DF) ? -1 : 1) * (sz / 8);
+    const uint32_t sb = dataBase(), db = segBase(ES_);
     auto once = [&]() -> bool {  // returns false to stop a repe/repne
         switch (op) {
             case 0xA4:
-            case 0xA5: store(r[EDI], sz, load(r[ESI], sz)); r[ESI] += step; r[EDI] += step; return true;
+            case 0xA5: store(db + r[EDI], sz, load(sb + r[ESI], sz)); r[ESI] += step; r[EDI] += step; return true;
             case 0xAA:
-            case 0xAB: store(r[EDI], sz, getReg(EAX, sz)); r[EDI] += step; return true;
+            case 0xAB: store(db + r[EDI], sz, getReg(EAX, sz)); r[EDI] += step; return true;
             case 0xAC:
-            case 0xAD: setReg(EAX, sz, load(r[ESI], sz)); r[ESI] += step; return true;
+            case 0xAD: setReg(EAX, sz, load(sb + r[ESI], sz)); r[ESI] += step; return true;
             case 0xA6:
             case 0xA7:
-                alu(7, load(r[ESI], sz), load(r[EDI], sz), sz);
+                alu(7, load(sb + r[ESI], sz), load(db + r[EDI], sz), sz);
                 r[ESI] += step;
                 r[EDI] += step;
                 return rep == 0xF3 ? flag(ZF) : !flag(ZF);
             case 0xAE:
             case 0xAF:
-                alu(7, getReg(EAX, sz), load(r[EDI], sz), sz);
+                alu(7, getReg(EAX, sz), load(db + r[EDI], sz), sz);
                 r[EDI] += step;
                 return rep == 0xF3 ? flag(ZF) : !flag(ZF);
         }
@@ -379,8 +403,15 @@ bool Cpu::twoByte(int os) {
         return true;
     }
     switch (op) {
+        case 0xB2: case 0xB4: case 0xB5: {  // lss / lfs / lgs
+            const Modrm m = modrm();
+            if (m.isReg) return fail("lxs con registro"), false;
+            setReg(m.reg, os, load(m.addr, os));
+            setSreg(op == 0xB2 ? SS_ : op == 0xB4 ? FS_ : GS_, mem.r16(m.addr + os / 8));
+            return true;
+        }
         case 0xA0: case 0xA8: push(sreg[op == 0xA0 ? 4 : 5]); return true;
-        case 0xA1: case 0xA9: sreg[op == 0xA1 ? 4 : 5] = uint16_t(pop()); return true;
+        case 0xA1: case 0xA9: setSreg(op == 0xA1 ? FS_ : GS_, uint16_t(pop())); return true;
         case 0xB6: case 0xB7: case 0xBE: case 0xBF: {
             const Modrm m = modrm();
             const int ssz = (op & 1) ? 16 : 8;
@@ -700,6 +731,7 @@ bool Cpu::step() {
     if (trace) trace(*this);
     steps++;
     int os = 32, rep = 0;
+    segOverride_ = -1;
     uint8_t op;
     for (;;) {
         op = fetch8();
@@ -707,10 +739,20 @@ bool Cpu::step() {
             os = 16;
         else if (op == 0xF2 || op == 0xF3)
             rep = op;
-        else if (op == 0x26 || op == 0x2E || op == 0x36 || op == 0x3E || op == 0xF0)
+        else if (op == 0x26)
+            segOverride_ = ES_;
+        else if (op == 0x2E)
+            segOverride_ = CS_;
+        else if (op == 0x36)
+            segOverride_ = SS_;
+        else if (op == 0x3E)
+            segOverride_ = DS_;
+        else if (op == 0x64)
+            segOverride_ = FS_;
+        else if (op == 0x65)
+            segOverride_ = GS_;
+        else if (op == 0xF0)
             continue;
-        else if (op == 0x64 || op == 0x65)
-            return fail("prefisso FS/GS non gestito"), false;
         else if (op == 0x67)
             return fail("prefisso di indirizzo a 16 bit non gestito"), false;
         else
@@ -741,12 +783,12 @@ bool Cpu::step() {
 
     switch (op) {
         case 0x06: push(sreg[0]); break;
-        case 0x07: sreg[0] = uint16_t(pop()); break;
+        case 0x07: setSreg(ES_, uint16_t(pop())); break;
         case 0x0E: push(sreg[1]); break;
         case 0x16: push(sreg[2]); break;
-        case 0x17: sreg[2] = uint16_t(pop()); break;
+        case 0x17: setSreg(SS_, uint16_t(pop())); break;
         case 0x1E: push(sreg[3]); break;
-        case 0x1F: sreg[3] = uint16_t(pop()); break;
+        case 0x1F: setSreg(DS_, uint16_t(pop())); break;
         case 0x0F: twoByte(os); break;
         case 0x40: case 0x41: case 0x42: case 0x43: case 0x44: case 0x45: case 0x46: case 0x47:
         case 0x48: case 0x49: case 0x4A: case 0x4B: case 0x4C: case 0x4D: case 0x4E: case 0x4F: {
@@ -848,12 +890,12 @@ bool Cpu::step() {
         case 0x8D: {
             const Modrm m = modrm();
             if (m.isReg) return fail("lea con registro"), false;
-            setReg(m.reg, os, m.addr);
+            setReg(m.reg, os, m.off);
             break;
         }
         case 0x8E: {
             const Modrm m = modrm();
-            sreg[m.reg % 6] = uint16_t(rdm(m, 16));
+            setSreg(m.reg % 6, uint16_t(rdm(m, 16)));
             break;
         }
         case 0x8F: {
@@ -887,7 +929,7 @@ bool Cpu::step() {
         case 0x9E: flags = (flags & ~0xD5u) | ((r[EAX] >> 8) & 0xD5) | 2; break;
         case 0x9F: setReg(4, 8, (flags & 0xD5) | 2); break;
         case 0xA0: case 0xA1: case 0xA2: case 0xA3: {
-            const uint32_t a = fetch32();
+            const uint32_t a = fetch32() + dataBase();
             const int sz = (op & 1) ? os : 8;
             if (op < 0xA2)
                 setReg(EAX, sz, load(a, sz));
@@ -921,6 +963,13 @@ bool Cpu::step() {
             break;
         }
         case 0xC3: eip = pop(); break;
+        case 0xC4: case 0xC5: {  // les / lds
+            const Modrm m = modrm();
+            if (m.isReg) return fail("les/lds con registro"), false;
+            setReg(m.reg, os, load(m.addr, os));
+            setSreg(op == 0xC4 ? ES_ : DS_, mem.r16(m.addr + os / 8));
+            break;
+        }
         case 0xC6: case 0xC7: {
             const Modrm m = modrm();
             const int sz = (op & 1) ? os : 8;
@@ -940,6 +989,29 @@ bool Cpu::step() {
             r[ESP] = r[EBP];
             r[EBP] = pop();
             break;
+        case 0xCA: case 0xCB: {
+            const uint16_t n = op == 0xCA ? fetch16() : 0;
+            eip = pop();
+            setSreg(CS_, uint16_t(pop()));
+            r[ESP] += n;
+            break;
+        }
+        case 0xCF:
+            eip = pop();
+            setSreg(CS_, uint16_t(pop()));
+            flags = (pop() & 0x00244FD5) | 0x2;
+            break;
+        case 0x9A: case 0xEA: {
+            const uint32_t off = fetch32();
+            const uint16_t sel = fetch16();
+            if (op == 0x9A) {
+                push(sreg[CS_]);
+                push(eip);
+            }
+            setSreg(CS_, sel);
+            eip = off;
+            break;
+        }
         case 0xCC: return fail("int3"), false;
         case 0xCD: {
             const int n = fetch8();
@@ -987,7 +1059,8 @@ bool Cpu::step() {
         case 0xF7: group3(modrm(), os); break;
         case 0xF8: setFlag(CF, false); break;
         case 0xF9: setFlag(CF, true); break;
-        case 0xFA: case 0xFB: break;  // cli / sti
+        case 0xFA: setFlag(9, false); break;  // cli
+        case 0xFB: setFlag(9, true); break;   // sti
         case 0xFC: setFlag(DF, false); break;
         case 0xFD: setFlag(DF, true); break;
         case 0xFE: case 0xFF: {
@@ -1009,7 +1082,20 @@ bool Cpu::step() {
                 }
                 case 4: eip = rdm(m, 32); break;
                 case 6: push(rdm(m, os)); break;
-                default: return fail("FF/3,5 (call/jmp far) non gestito"), false;
+                case 3:
+                case 5: {  // far call / jmp through a 16:32 pointer (flat: the selector is kept only)
+                    if (m.isReg) return fail("call/jmp far con registro"), false;
+                    const uint32_t off = mem.r32(m.addr);
+                    const uint16_t sel = mem.r16(m.addr + 4);
+                    if (m.reg == 3) {
+                        push(sreg[CS_]);
+                        push(eip);
+                    }
+                    setSreg(CS_, sel);
+                    eip = off;
+                    break;
+                }
+                default: return fail("FF/7 non valido"), false;
             }
             break;
         }
@@ -1025,6 +1111,15 @@ bool Cpu::step() {
         fail(buf);
     }
     return ok();
+}
+
+void Cpu::interrupt(uint16_t sel, uint32_t handler) {
+    push(flags);
+    push(sreg[CS_]);
+    push(eip);
+    setFlag(9, false);  // IF
+    setSreg(CS_, sel);
+    eip = handler;
 }
 
 uint32_t Cpu::call(uint32_t addr, uint32_t a, uint32_t d, uint32_t b, uint32_t c) {

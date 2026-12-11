@@ -28,6 +28,21 @@ Android è previsto: i file vengono letti con `SDL_RWops`, che su Android funzio
 
 ## Uso
 
+### Il gioco originale (`aotplay`)
+
+```
+aotplay [CARTELLA_DEL_GIOCO] [--save CARTELLA] [--scale N] [--seconds S --screenshot FILE.bmp]
+```
+
+Avvia `AOT.EX_` della copia del gioco nell'interprete x86, con DOS, DOS/4GW, BIOS, VESA, mouse, tastiera e timer
+emulati in C++ (vedi sotto). Si gioca con mouse e tastiera come in DOS; Esc chiede se uscire.
+I file che il gioco crea (salvataggi, `AOT.INI`) vanno nella cartella delle preferenze dell'utente
+(`%APPDATA%\Trecision\ArkOfTime` su Windows) o in quella indicata con `--save`: la cartella del gioco viene solo letta.
+`--seconds` esegue S secondi di gioco senza finestra e salva l'ultima schermata (per i test).
+Per ora il gioco è senza audio.
+
+### Il visualizzatore (`aot`)
+
 ```
 aot [CARTELLA_DEL_GIOCO] [STANZA] [--panels] [--screenshot FILE.bmp]
 ```
@@ -72,10 +87,34 @@ implementate in C++.
 
 | File | Contenuto |
 |---|---|
-| `src/vm/memory.h` | memoria piatta a 32 bit (32 MB), la prima pagina non è mappata per intercettare i puntatori nulli |
-| `src/vm/le.*` | caricatore LE: oggetti agli indirizzi originali (`0x10000` codice, `0x70000` dati) e rilocazioni |
-| `src/vm/cpu.*` | interprete 386 + x87, convenzione di chiamata Watcom (`eax`, `edx`, `ebx`, `ecx`), hook, `int` e porte I/O |
+| `src/vm/memory.h` | memoria piatta a 32 bit (64 MB); gli accessi sotto `0x400` (vettori di interrupt) sono errori |
+| `src/vm/le.*` | caricatore LE: gli oggetti vanno a 16 MB (`0x01010000` codice, `0x01070000` dati) per lasciare libero il primo MB |
+| `src/vm/cpu.*` | interprete 386 + x87, selettori di segmento, chiamate e salti lontani, interrupt, hook, porte I/O |
+| `src/vm/dos.*` | servizi nativi: DOS (`int 21h`), DPMI di DOS/4GW (`int 31h`), VESA/VGA (`int 10h`, DAC), mouse (`int 33h`), BIOS, PIT e IRQ |
+| `src/play.cpp` | `aotplay`: finestra SDL2, tastiera (scancode PC), mouse, tempo reale |
 | `tools/aotvm.cpp` | banco di prova |
+
+Memoria del processo emulato: PSP a `0x10000`, ambiente a `0x11000`, uno stub `iret` a `0x12000` (destinazione
+predefinita dei vettori), memoria DOS da `0x20000`, finestra video VESA a `0xA0000` (banchi da 64 KB copiati in una
+VRAM da 2 MB), heap DPMI da `0x01100000`. Il tempo emulato avanza di 1 ms ogni 20 000 istruzioni (un Pentium veloce);
+l'interprete ne esegue circa 75 milioni al secondo, quindi il gioco gira in tempo reale con margine.
+
+Che cosa usa il gioco:
+
+- `AOT.INI` (lo scrive l'installatore): sei `u16` copiati in `+0x20..+0x2A` dei dati (dettaglio, suono, musica,
+  due volumi 0–100, ?) e la lettera del CD-ROM. Se manca, l'host ne crea uno con il suono disattivato;
+- tastiera: un proprio gestore dell'IRQ 1 (`int 9` → `0x1E620`) che legge la porta `0x60`;
+- mouse: un gestore eventi (`int 33h/0Ch` → `0x14EA0`, chiamata lontana con `retf`); l'area impostata con
+  `07h/08h` è 8 volte la risoluzione e il gioco divide per 8;
+- tempo: il contatore 0 del PIT letto con il comando di latch (`0x1F190`) più il contatore BIOS a `0040:006C`;
+- video: modo 13h per il logo e il filmato iniziale, poi VESA `110h` (640×480, 15 bit) a banchi.
+
+Prove (`aotvm`):
+
+- `aotvm CARTELLA boot [SECONDI] [CARTELLA_SALVATAGGI]`: avvia il gioco senza finestra. Con `AOTVM_KEYS="2:01,2.1:81"`
+  (secondi:scancode), `AOTVM_MOUSE="8:200:330:1"` (secondi:x:y:pulsanti) e `AOTVM_SHOTS="5,9"` simula l'input e salva
+  le schermate. Risultato: logo Trecision, filmato iniziale, prima stanza (l'ufficio) con Simon che cammina fino al
+  punto cliccato; Esc apre "Are you sure you want to quit (y/n)?".
 
 Prove (`aotvm`):
 
@@ -86,8 +125,8 @@ Prove (`aotvm`):
 
 ## Da fare / da verificare
 
-- VM: avviare `main` (`0x31BD4`) con le funzioni di file, memoria, video, mouse, timer e suono sostituite da codice
-  nativo;
+- suono: musica ed effetti passano per i driver Miles (`*.DIG`, `DIG.INI`), da sostituire con SDL audio;
+- `aotplay` su Linux e Android (tocco come mouse) e prova di una partita intera;
 - posizione verticale della stanza sullo schermo 640×480 (ora in alto) e interfaccia sotto;
 - velocità reale delle animazioni (ora 12 fps) e quali oggetti sono visibili all'inizio;
 - illuminazione con le luci della stanza (ora una luce fissa);

@@ -269,3 +269,18 @@ verso l'hardware ci sono solo circa 100 `int 21h`, 46 `int 31h` (DPMI) e 31 `in`
 - `0x4E968` è `__CHK` (controllo dello stack, `ret 4`), `0x1B5B0` il decompressore
   (`eax` = dati compressi, `edx` = lunghezza, `ebx` = destinazione).
 
+### Ambiente DOS richiesto
+
+Ricavato avviando il gioco nella VM (`aotvm boot`):
+
+- avvio Watcom: `int 21h AH=30h` (con `ebx='PHAR'`), poi `AX=FF00h DX=0078h` per riconoscere DOS/4GW, `int 31h/0006h`
+  per la base di `DS`, PSP in `ES`, ambiente al PSP `+0x2C`;
+- `0x10110` legge `AOT.INI` (13 byte: sei `u16` copiati in dati `+0x20..+0x2A`, poi la lettera del CD-ROM in
+  `+0x232A2`); senza file stampa "Installation error!" ed esce. La lingua è in dati `+0x57740` (100 → 2 al primo
+  avvio) e sceglie la lettera dei file `DATAx`/`SENTSx` dalla tabella `"EJESIGFE"` in dati `+0x1018B`;
+- poi `DIG.INI` (driver audio Miles: se manca, niente suono), un gestore dell'IRQ 1 (`0x1E620`, porta `0x60`),
+  modo 13h per il logo e `INTRO.AN`, VESA `110h` (640×480×15 bit, finestra a banchi da 64 KB a `0xA0000`),
+  `int 33h/0Ch` con gestore `0x14EA0` (salva x, y e pulsanti in dati `+0x29C`, `+0x2A0`, `+0x284/+0x288`; la posizione
+  viene divisa per i fattori in `+0x2A8`/`+0x2AA`, cioè 8);
+- tempo: `0x1F18E` legge il contatore 0 del PIT dopo il latch e vi aggiunge il contatore BIOS `0040:006C` × 256.
+

@@ -8,7 +8,7 @@
 
 class Memory {
 public:
-    explicit Memory(uint32_t size = 32u << 20) : ram_(size, 0) {}
+    explicit Memory(uint32_t size = 64u << 20) : ram_(size, 0) {}
     uint32_t size() const { return uint32_t(ram_.size()); }
     bool fault() const { return fault_; }
     uint32_t faultAddress() const { return faultAddr_; }
@@ -64,8 +64,8 @@ public:
 
 private:
     bool check(uint32_t a, uint32_t n) {
-        // the first page is never mapped: catches null pointers
-        if (a < 0x1000 || uint64_t(a) + n > ram_.size()) {
+        // the interrupt vector table is never touched by the game: catches null pointers
+        if (a < 0x400 || uint64_t(a) + n > ram_.size()) {
             setFault(a);
             return false;
         }
