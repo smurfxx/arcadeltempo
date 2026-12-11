@@ -284,3 +284,21 @@ Ricavato avviando il gioco nella VM (`aotvm boot`):
   viene divisa per i fattori in `+0x2A8`/`+0x2AA`, cioè 8);
 - tempo: `0x1F18E` legge il contatore 0 del PIT dopo il latch e vi aggiunge il contatore BIOS `0040:006C` × 256.
 
+### Audio (Miles Sound System 3.50F)
+
+- Attivo se `DIG.INI` si apre (`0x103DF`: byte `+0x232A4` = 3) e se `AOT.INI` ha il suono acceso (`+0x22`).
+- `0x18F80` inizializza: `AIL_startup`, quattro `AIL_set_preference`, `AIL_install_DIG_INI`, sei canali
+  (`AIL_allocate_sample_handle` → dati `+0x26B48`), un timer a 5000 µs con callback `0x18D20` (`ret 4`) che
+  incrementa `+0x273B8` (usato come orologio) e fa salire o scendere i volumi.
+- L'API usa la convenzione cdecl (argomenti sullo stack, li toglie il chiamante). Indirizzi dei wrapper `AIL_*`:
+  `startup 0x56B90`, `install_DIG_INI 0x54ED0`, `allocate_sample_handle 0x54C10`, `release 0x54A40`,
+  `init_sample 0x54990`, `set_sample_address 0x547A0`, `set_sample_type 0x546D0`, `start/stop/resume/end 0x54620/
+  0x54570/0x544C0/0x54410`, `set_playback_rate 0x54350`, `set_volume 0x54290`, `set_pan 0x541D0`,
+  `set_loop_count 0x54110`, `sample_status 0x53F40`, `sample_buffer_ready 0x534E0`, `load_sample_buffer 0x533F0`,
+  timer `0x55A50`…`0x55310`.
+- Streaming (`0x1A040`): file aperto, `AIL_init_sample`, tipo 0 (8 bit mono senza segno), 22 050 Hz, poi a ogni giro
+  del ciclo principale (`0x19FF0` → `0x19EF0`) un blocco letto e passato a `AIL_load_sample_buffer`. Per fermarlo il
+  gioco chiama `AIL_release_sample_handle` e poi riusa lo stesso handle: un handle rilasciato deve restare valido.
+- Parlato: `DIALOGUE.DAT` (nome `"%c:\%s%c.DAT"` con la lettera della lingua), con gli intervalli in dati `+0x256F0`;
+  il testo resta a schermo finché il campione suona.
+

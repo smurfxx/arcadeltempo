@@ -98,6 +98,10 @@ void DosHost::boot(const std::string& tail) {
     cpu_.setSreg(Cpu::GS_, 0);
     fs::create_directories(saveDir_);
     writeIni();
+    if (sound) {
+        miles_ = std::make_unique<Miles>(cpu_, img_);
+        if (verbose) miles_->log = [this](const char* m) { note("%s", m); };
+    }
 }
 
 // AOT.INI (read at 0x10137): six u16 settings copied to data +0x20..+0x2A
@@ -105,8 +109,16 @@ void DosHost::boot(const std::string& tail) {
 void DosHost::writeIni() {
     const fs::path path = fs::path(saveDir_) / "AOT.INI";
     std::error_code ec;
+    if (sound) {  // the game turns sound on only when it can open DIG.INI (contents unused: hooked)
+        const fs::path dig = fs::path(saveDir_) / "DIG.INI";
+        if (!fs::exists(dig, ec))
+            if (FILE* f = std::fopen(dig.string().c_str(), "wb")) {
+                std::fputs("; Miles Sound System: emulated by the engine\n", f);
+                std::fclose(f);
+            }
+    }
     if (fs::exists(path, ec)) return;
-    const uint16_t settings[6] = {1, uint16_t(sound ? 1 : 0), uint16_t(sound ? 1 : 0), 100, 100, 1};
+    const uint16_t settings[6] = {1, 1, 1, 100, 100, 1};
     FILE* f = std::fopen(path.string().c_str(), "wb");
     if (!f) return;
     std::fwrite(settings, 2, 6, f);
@@ -268,6 +280,7 @@ bool DosHost::int21() {
         case 0x3D: {
             const std::string name = mem_.cstr(dsLinear(R[EDX]), 260);
             const bool create = ah == 0x3C;
+            if (!sound && upper(name).find("DIG.INI") != std::string::npos) return error(2);
             const int mode = create ? 2 : (al & 3);
             std::string path = hostPath(name, false);
             FILE* f = nullptr;
@@ -794,12 +807,7 @@ void DosHost::mouseEvent(int sx, int sy, int buttons) {
     mousePending_ |= cond;
 }
 
-// Calls the int 33h/0Ch handler as the mouse driver would from its interrupt:
-// the interrupted state is saved on the stack and restored by the stub at kCallbackRet.
-bool DosHost::deliverMouse() {
-    const uint32_t cond = mousePending_ & mouseHandlerMask_;
-    mousePending_ = 0;
-    if (!cond || !mouseHandlerOff_) return false;
+void DosHost::saveForCallback() {
     cpu_.interrupt(kSelCode, kCallbackRet + 3);  // frame for the final iret
     const uint32_t sp = cpu_.r[ESP];
     for (int i : {EAX, ECX, EDX, EBX}) cpu_.push(cpu_.r[i]);
@@ -807,6 +815,17 @@ bool DosHost::deliverMouse() {
     for (int i : {EBP, ESI, EDI}) cpu_.push(cpu_.r[i]);
     cpu_.push(cpu_.sreg[Cpu::DS_]);
     cpu_.push(cpu_.sreg[Cpu::ES_]);
+    cpu_.setSreg(Cpu::DS_, kSelData);
+    cpu_.setSreg(Cpu::ES_, kSelData);
+}
+
+// Calls the int 33h/0Ch handler as the mouse driver would from its interrupt:
+// the interrupted state is saved on the stack and restored by the stub at kCallbackRet.
+bool DosHost::deliverMouse() {
+    const uint32_t cond = mousePending_ & mouseHandlerMask_;
+    mousePending_ = 0;
+    if (!cond || !mouseHandlerOff_) return false;
+    saveForCallback();
     cpu_.push(kSelCode);
     cpu_.push(kCallbackRet);
     cpu_.r[EAX] = cond;
@@ -898,6 +917,18 @@ void DosHost::advance(double ms) {
         cpu_.interrupt(it->second.sel, it->second.off);
         return true;
     };
+    if (miles_) {
+        miles_->advance(ms);
+        uint32_t callback, user;
+        if (miles_->dueTimer(callback, user)) {  // Miles timer: stdcall callback(user), near
+            saveForCallback();
+            cpu_.push(user);
+            cpu_.push(kCallbackRet);
+            cpu_.setSreg(Cpu::CS_, kSelCode);
+            cpu_.eip = callback;
+            return;
+        }
+    }
     if (mousePending_ && deliverMouse()) return;
     if (!keys_.empty() && pmVectors_.count(9)) {
         lastScan_ = keys_.front();

@@ -12,6 +12,9 @@
 
 #include "cpu.h"
 #include "le.h"
+#include "miles.h"
+
+#include <memory>
 
 class DosHost {
 public:
@@ -36,7 +39,11 @@ public:
     const uint16_t* screen();
 
     // Settings written to AOT.INI (normally created by the installer) when it is missing.
-    bool sound = false;  // music and effects (needs the Miles drivers: not yet)
+    bool sound = true;  // music, effects and speech through the native Miles API (vm/miles.*)
+    // Mixed audio (22050 Hz, stereo, 16-bit) produced since the last call.
+    void takeAudio(std::vector<int16_t>& out) {
+        if (miles_) miles_->takeAudio(out);
+    }
     std::function<void(const std::string&)> log;  // DOS calls, unhandled services
     bool verbose = false;
 
@@ -107,6 +114,8 @@ private:
     uint32_t mouseHandlerOff_ = 0, mouseHandlerMask_ = 0;
     uint32_t mousePending_ = 0;  // condition bits not yet delivered
     bool deliverMouse();
+    void saveForCallback();  // iret frame and registers, restored by the stub at kCallbackRet
+    std::unique_ptr<Miles> miles_;
 
     // VGA mode 13h and DAC palette
     bool vgaMode13_ = false;

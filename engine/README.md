@@ -31,15 +31,15 @@ Android è previsto: i file vengono letti con `SDL_RWops`, che su Android funzio
 ### Il gioco originale (`aotplay`)
 
 ```
-aotplay [CARTELLA_DEL_GIOCO] [--save CARTELLA] [--scale N] [--seconds S --screenshot FILE.bmp]
+aotplay [CARTELLA_DEL_GIOCO] [--save CARTELLA] [--scale N] [--nosound] [--seconds S --screenshot FILE.bmp]
 ```
 
-Avvia `AOT.EX_` della copia del gioco nell'interprete x86, con DOS, DOS/4GW, BIOS, VESA, mouse, tastiera e timer
-emulati in C++ (vedi sotto). Si gioca con mouse e tastiera come in DOS; Esc chiede se uscire.
+Avvia `AOT.EX_` della copia del gioco nell'interprete x86, con DOS, DOS/4GW, BIOS, VESA, mouse, tastiera, timer
+e audio Miles emulati in C++ (vedi sotto). Si gioca con mouse e tastiera come in DOS; Esc chiede se uscire.
 I file che il gioco crea (salvataggi, `AOT.INI`) vanno nella cartella delle preferenze dell'utente
 (`%APPDATA%\Trecision\ArkOfTime` su Windows) o in quella indicata con `--save`: la cartella del gioco viene solo letta.
 `--seconds` esegue S secondi di gioco senza finestra e salva l'ultima schermata (per i test).
-Per ora il gioco è senza audio.
+Audio: musica dei filmati, suoni d'ambiente, effetti e parlato, mixati a 22 050 Hz stereo; `--nosound` lo disattiva.
 
 ### Il visualizzatore (`aot`)
 
@@ -91,6 +91,7 @@ implementate in C++.
 | `src/vm/le.*` | caricatore LE: gli oggetti vanno a 16 MB (`0x01010000` codice, `0x01070000` dati) per lasciare libero il primo MB |
 | `src/vm/cpu.*` | interprete 386 + x87, selettori di segmento, chiamate e salti lontani, interrupt, hook, porte I/O |
 | `src/vm/dos.*` | servizi nativi: DOS (`int 21h`), DPMI di DOS/4GW (`int 31h`), VESA/VGA (`int 10h`, DAC), mouse (`int 33h`), BIOS, PIT e IRQ |
+| `src/vm/miles.*` | l'API Miles Sound System 3.50F usata dal gioco (`AIL_*`, 33 funzioni) sostituita da codice nativo: campioni, buffer doppi, timer, mixer |
 | `src/play.cpp` | `aotplay`: finestra SDL2, tastiera (scancode PC), mouse, tempo reale |
 | `tools/aotvm.cpp` | banco di prova |
 
@@ -107,6 +108,12 @@ Che cosa usa il gioco:
 - mouse: un gestore eventi (`int 33h/0Ch` → `0x14EA0`, chiamata lontana con `retf`); l'area impostata con
   `07h/08h` è 8 volte la risoluzione e il gioco divide per 8;
 - tempo: il contatore 0 del PIT letto con il comando di latch (`0x1F190`) più il contatore BIOS a `0040:006C`;
+  con l'audio attivo, invece, i tick di un timer Miles a 200 Hz (callback `0x18D20`, che fa anche le dissolvenze);
+- audio: il gioco lo attiva solo se riesce ad aprire `DIG.INI` (l'host ne crea uno). Le funzioni `AIL_*` di Miles
+  collegate in `AOT.EXE` sono individuate dalle stringhe di traccia che stampano (`"AIL_start_sample(0x%X)"`) e
+  sostituite: niente driver `.DIG`, niente Sound Blaster emulata. Formati usati: 8 bit senza segno, mono, 22 050 Hz;
+  i filmati (`INTRO.PCM`…) e il parlato (`DIALOGUE.DAT`) arrivano in streaming a blocchi con
+  `AIL_load_sample_buffer`, i suoni delle stanze vengono da `SMP.TAF`;
 - video: modo 13h per il logo e il filmato iniziale, poi VESA `110h` (640×480, 15 bit) a banchi.
 
 Prove (`aotvm`):
@@ -115,6 +122,10 @@ Prove (`aotvm`):
   (secondi:scancode), `AOTVM_MOUSE="8:200:330:1"` (secondi:x:y:pulsanti) e `AOTVM_SHOTS="5,9"` simula l'input e salva
   le schermate. Risultato: logo Trecision, filmato iniziale, prima stanza (l'ufficio) con Simon che cammina fino al
   punto cliccato; Esc apre "Are you sure you want to quit (y/n)?".
+  Altre variabili: `AOTVM_WAV=file.wav` salva tutto l'audio prodotto, `AOTVM_NOSOUND=1` lo disattiva,
+  `AOTVM_WATCH="19FF0,1A040"` conta quante volte vengono eseguiti quegli indirizzi, `AOTVM_VERBOSE=1` registra file
+  aperti, porte e campioni avviati. Con l'audio: musica del filmato iniziale, ambiente dell'ufficio con dissolvenza
+  in entrata, dialogo con Kendal con le battute parlate e il testo che avanza alla fine di ciascuna.
 
 Prove (`aotvm`):
 
@@ -125,7 +136,7 @@ Prove (`aotvm`):
 
 ## Da fare / da verificare
 
-- suono: musica ed effetti passano per i driver Miles (`*.DIG`, `DIG.INI`), da sostituire con SDL audio;
+- audio: volume e pan degli effetti vanno confrontati con il DOS (il mixer è lineare, senza interpolazione);
 - `aotplay` su Linux e Android (tocco come mouse) e prova di una partita intera;
 - posizione verticale della stanza sullo schermo 640×480 (ora in alto) e interfaccia sotto;
 - velocità reale delle animazioni (ora 12 fps) e quali oggetti sono visibili all'inizio;

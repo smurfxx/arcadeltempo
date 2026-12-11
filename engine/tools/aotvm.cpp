@@ -184,16 +184,56 @@ void saveBmp(const std::string& path, const uint16_t* px, int w, int h) {
     std::fclose(f);
 }
 
+void saveWav(const std::string& path, const std::vector<int16_t>& pcm) {
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) return;
+    const uint32_t bytes = uint32_t(pcm.size() * 2), rate = Miles::kOutRate;
+    auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
+    auto u16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
+    std::fwrite("RIFF", 1, 4, f);
+    u32(36 + bytes);
+    std::fwrite("WAVEfmt ", 1, 8, f);
+    u32(16);
+    u16(1);
+    u16(2);
+    u32(rate);
+    u32(rate * 4);
+    u16(4);
+    u16(16);
+    std::fwrite("data", 1, 4, f);
+    u32(bytes);
+    std::fwrite(pcm.data(), 2, pcm.size(), f);
+    std::fclose(f);
+}
+
 // Starts AOT.EXE from its entry point and runs it for `seconds` of emulated time.
 int boot(Vm& vm, const std::string& root, double seconds, const std::string& saveDir) {
     DosHost dos(vm.cpu, vm.img, root, saveDir);
     dos.log = [](const std::string& s) { std::printf("  %s\n", s.c_str()); };
     dos.verbose = std::getenv("AOTVM_VERBOSE") != nullptr;
+    dos.sound = std::getenv("AOTVM_NOSOUND") == nullptr;
+    // AOTVM_WAV=file.wav: everything the game played
+    const char* wavPath = std::getenv("AOTVM_WAV");
+    std::vector<int16_t> audio;
     dos.boot();
     // recent instructions, printed on failure
     std::vector<uint32_t> ring(64);
     size_t ringPos = 0;
-    vm.cpu.trace = [&](Cpu& c) { ring[ringPos++ % ring.size()] = c.eip; };
+    // AOTVM_WATCH="19FF0,1A040": how many times these code addresses run
+    std::map<uint32_t, uint64_t> watch;
+    if (const char* w = std::getenv("AOTVM_WATCH"))
+        for (const char* p = w; *p;) {
+            watch[vm.img.code(uint32_t(std::strtoul(p, nullptr, 16)))] = 0;
+            while (*p && *p != ',') p++;
+            if (*p) p++;
+        }
+    vm.cpu.trace = [&](Cpu& c) {
+        ring[ringPos++ % ring.size()] = c.eip;
+        if (!watch.empty()) {
+            auto it = watch.find(c.eip);
+            if (it != watch.end()) it->second++;
+        }
+    };
 
     // AOTVM_KEYS="3:01,3.1:81": scancodes (hex, set 1) to press at given seconds
     std::vector<std::pair<double, int>> keys;
@@ -245,6 +285,7 @@ int boot(Vm& vm, const std::string& root, double seconds, const std::string& sav
             next += 2000;
             clock += 2000 / instrPerMs;
             dos.advance(2000 / instrPerMs);
+            if (wavPath) dos.takeAudio(audio);
             while (nextKey < keys.size() && keys[nextKey].first * 1000 <= clock) dos.keyEvent(uint8_t(keys[nextKey++].second));
             while (nextMouse < mouse.size() && mouse[nextMouse][0] * 1000 <= clock) {
                 const auto& m = mouse[nextMouse++];
@@ -259,6 +300,11 @@ int boot(Vm& vm, const std::string& root, double seconds, const std::string& sav
                 nextShot++;
             }
         }
+    }
+    for (const auto& [a, n] : watch) std::printf("  %X: %llu volte\n", vm.img.link(a), (unsigned long long)n);
+    if (wavPath) {
+        saveWav(wavPath, audio);
+        std::printf("audio: %.1f s in %s\n", audio.size() / 2.0 / Miles::kOutRate, wavPath);
     }
     std::printf("tempo emulato %.2f s, %llu istruzioni\n", clock / 1000, (unsigned long long)vm.cpu.steps);
     {

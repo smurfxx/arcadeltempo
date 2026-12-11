@@ -2,7 +2,7 @@
 // user's AOT.EX_ at runtime) with DOS, DOS/4GW, BIOS, VESA, mouse, keyboard and timer
 // provided natively, shown in an SDL window.
 //
-//   aotplay [GAME_DIR] [--save DIR] [--scale N] [--seconds S --screenshot FILE.bmp]
+//   aotplay [GAME_DIR] [--save DIR] [--scale N] [--nosound] [--seconds S --screenshot FILE.bmp]
 //
 // --seconds/--screenshot run without a window for S seconds of emulated time and
 // save the last screen (for tests).
@@ -103,7 +103,7 @@ struct Game {
     std::unique_ptr<DosHost> dos;
     double carryMs = 0;
 
-    bool start(const std::string& root, const std::string& saveDir) {
+    bool start(const std::string& root, const std::string& saveDir, bool sound) {
         Bytes exe;
         std::string err;
         if (!readAll(root + "/AOT.EX_", exe)) {
@@ -117,6 +117,7 @@ struct Game {
         cpu.hook(img.code(0x4E968), [](Cpu&) {}, 4);  // __CHK stack probe: not needed
         dos = std::make_unique<DosHost>(cpu, img, root, saveDir);
         dos->log = [](const std::string& s) { std::printf("%s\n", s.c_str()); };
+        dos->sound = sound;
         dos->boot();
         return true;
     }
@@ -145,12 +146,14 @@ int main(int argc, char** argv) {
     std::string root = ".", saveDir, shot;
     int scale = 2;
     double seconds = 0;
+    bool sound = true;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         if (a == "--save" && i + 1 < argc) saveDir = argv[++i];
         else if (a == "--scale" && i + 1 < argc) scale = std::max(1, std::atoi(argv[++i]));
         else if (a == "--seconds" && i + 1 < argc) seconds = std::atof(argv[++i]);
         else if (a == "--screenshot" && i + 1 < argc) shot = argv[++i];
+        else if (a == "--nosound") sound = false;
         else root = a;
     }
     if (saveDir.empty()) {
@@ -160,7 +163,7 @@ int main(int argc, char** argv) {
     }
 
     Game game;
-    if (!game.start(root, saveDir)) return 1;
+    if (!game.start(root, saveDir, sound)) return 1;
 
     if (seconds > 0) {  // headless test run
         game.run(seconds * 1000);
@@ -170,7 +173,7 @@ int main(int argc, char** argv) {
         return game.failed() ? 1 : 0;
     }
 
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) != 0) {
         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return 1;
     }
@@ -183,6 +186,20 @@ int main(int argc, char** argv) {
         return 1;
     }
     SDL_ShowCursor(SDL_DISABLE);  // the game draws its own pointer
+
+    // audio: the mixed output of the emulated Miles API, queued as it is produced
+    SDL_AudioDeviceID audioDev = 0;
+    if (sound) {
+        SDL_AudioSpec want{}, have{};
+        want.freq = Miles::kOutRate;
+        want.format = AUDIO_S16SYS;
+        want.channels = 2;
+        want.samples = 1024;
+        audioDev = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
+        if (!audioDev) std::fprintf(stderr, "audio: %s\n", SDL_GetError());
+        else SDL_PauseAudioDevice(audioDev, 0);
+    }
+    std::vector<int16_t> audio;
     SDL_Texture* tex = nullptr;
     int texW = 0, texH = 0;
 
@@ -225,6 +242,18 @@ int main(int argc, char** argv) {
         double ms = double(now - last) * 1000.0 / double(SDL_GetPerformanceFrequency());
         last = now;
         game.run(std::min(ms, 50.0));
+        audio.clear();
+        game.dos->takeAudio(audio);
+        if (audioDev && !audio.empty()) {
+            // keep the latency low: if the queue grows (emulation ahead), drop
+            const Uint32 queued = SDL_GetQueuedAudioSize(audioDev);
+            if (queued == 0) {  // ran dry (start, or a slow frame): a little cushion against crackles
+                const std::vector<int16_t> cushion(size_t(Miles::kOutRate) * 2 * 60 / 1000, 0);
+                SDL_QueueAudio(audioDev, cushion.data(), Uint32(cushion.size() * 2));
+            }
+            if (queued < Uint32(Miles::kOutRate * 4 / 4))  // under 250 ms
+                SDL_QueueAudio(audioDev, audio.data(), Uint32(audio.size() * 2));
+        }
 
         if (game.dos->graphics()) {
             const int w = game.dos->screenW(), h = game.dos->screenH();
@@ -244,6 +273,7 @@ int main(int argc, char** argv) {
         SDL_RenderPresent(ren);
     }
     game.report();
+    if (audioDev) SDL_CloseAudioDevice(audioDev);
     if (tex) SDL_DestroyTexture(tex);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
