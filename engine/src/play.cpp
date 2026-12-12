@@ -265,7 +265,8 @@ struct Game {
         }
         if (!ok) {
             std::filesystem::remove(tmp, ec);
-            err = "scrittura di " + path + " non riuscita";
+            const bool it = std::toupper(uint8_t(dos->language)) == 'I';
+            err = (it ? "impossibile scrivere " : "cannot write ") + path;
         }
         return ok;
     }
@@ -278,7 +279,7 @@ struct Game {
         if (!dos->loadState(st, err)) {
             std::string ignored;
             dos->loadState(before, ignored);
-            if (err.empty()) err = "errore";
+            if (err.empty()) err = std::toupper(uint8_t(dos->language)) == 'I' ? "errore" : "error";
             return false;
         }
         carryMs = 0;

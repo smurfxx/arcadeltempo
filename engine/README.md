@@ -68,7 +68,8 @@ Il gioco resta fermo finché il menu è aperto; si usa con il mouse o con frecce
 ("Slot 2 salvato") compaiono in basso. Le lettere vengono da un font TrueType già presente nel sistema (Segoe UI su
 Windows, DejaVu/Noto/Liberation su Linux, Roboto su Android), rasterizzato dai contorni da `ui/font.cpp`: nessun font
 nel repository, nessuna libreria in più; senza font si usano maiuscole 5×7 interne. Volume e schermo intero restano
-in `<cartella dei salvataggi>/aotplay.cfg`.
+in `<cartella dei salvataggi>/aotplay.cfg`. L'overlay e i suoi messaggi sono in italiano quando i testi del gioco sono in italiano
+(cioè con il sistema in italiano, o `--lang I`), altrimenti in inglese.
 
 **Salvataggi istantanei**: dal menu, oppure al volo con Ctrl+1…9 (slot rapido), Ctrl+S salva, Ctrl+L carica, in
 qualsiasi momento (anche durante filmati e dialoghi). Lo stato è l'intera macchina emulata: CPU, 64 MB di memoria

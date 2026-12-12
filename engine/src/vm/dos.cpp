@@ -1094,27 +1094,31 @@ void DosHost::saveState(std::vector<uint8_t>& out) const {
 
 bool DosHost::loadState(const std::vector<uint8_t>& in, std::string& err) {
     StateReader r(in.data(), in.size());
+    // messages in the language of the texts: Italian, otherwise English
+    const bool it = std::toupper(uint8_t(language)) == 'I';
+    auto say = [&](const char* i, const char* e) { err = it ? i : e; };
     char magic[8] = {};
     r.bytes(magic, sizeof magic);
     if (!r.ok() || std::memcmp(magic, kStateMagic, sizeof magic) != 0) {
-        err = "non è un salvataggio di Ark of Time";
+        say("non è un salvataggio di Ark of Time", "not an Ark of Time save");
         return false;
     }
     if (r.get<uint32_t>() != kStateVersion) {
-        err = "salvataggio di un'altra versione del programma";
+        say("salvataggio di un'altra versione del programma", "saved by another version of the program");
         return false;
     }
     if (r.get<uint32_t>() != imageHash_) {
-        err = "salvataggio di un'altra versione di AOT.EX_";
+        say("salvataggio di un'altra versione di AOT.EX_", "saved with another version of AOT.EX_");
         return false;
     }
     if ((r.get<uint8_t>() != 0) != bool(miles_)) {
-        err = miles_ ? "salvataggio fatto senza audio (--nosound)" : "salvataggio fatto con l'audio: togli --nosound";
+        if (miles_) say("salvataggio fatto senza audio (--nosound)", "saved without sound (--nosound)");
+        else say("salvataggio fatto con l'audio: togli --nosound", "saved with sound: drop --nosound");
         return false;
     }
     // from here on the machine is overwritten
     if (!cpu_.load(r) || !mem_.load(r)) {
-        err = "salvataggio danneggiato (CPU/memoria)";
+        say("salvataggio danneggiato (CPU/memoria)", "damaged save (CPU/memory)");
         return false;
     }
     exited_ = r.get<uint8_t>() != 0;
@@ -1179,11 +1183,11 @@ bool DosHost::loadState(const std::vector<uint8_t>& in, std::string& err) {
     r.vec(vram_);
 
     if (miles_ && !miles_->load(r)) {
-        err = "salvataggio danneggiato (audio)";
+        say("salvataggio danneggiato (audio)", "damaged save (sound)");
         return false;
     }
     if (!r.ok() || !r.atEnd()) {
-        err = "salvataggio danneggiato";
+        say("salvataggio danneggiato", "damaged save");
         return false;
     }
     return true;
