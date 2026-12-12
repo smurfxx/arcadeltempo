@@ -10,9 +10,12 @@
 // (the language of the speech), --subtitles overrides; F1 toggles them during a movie. F11 or Alt+Enter switch between window and full screen.
 // The window starts at the largest whole multiple of 640x480 that fits the screen.
 //
-// At start a window shows the disclaimer and the controls (F12 shows them again).
-// Save states of the whole emulated machine: Ctrl+1..9 picks the slot, Ctrl+S saves,
-// Ctrl+L loads; the files go to <save folder>/stati/slotN.aots.
+// An overlay inside the game picture (ui/menu): at the first start a card with the disclaimer
+// and the controls; F12 opens the pause menu (save states with pictures, controls, options,
+// about, quit) and the game stands still while it is open.
+// Save states of the whole emulated machine: Ctrl+1..9 picks the quick slot, Ctrl+S saves,
+// Ctrl+L loads; the files go to <save folder>/stati/slotN.aots (+ slotN.bmp, the picture).
+// Volume and full screen are remembered in <save folder>/aotplay.cfg.
 //
 // --seconds/--screenshot run without a window for S seconds of emulated time and
 // save the last screen (for tests).
@@ -26,6 +29,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -33,7 +37,8 @@
 
 #include "bytes.h"
 #include "fsutil.h"
-#include "overlay.h"
+#include "ui/font.h"
+#include "ui/menu.h"
 #include "vm/cpu.h"
 #include "vm/dos.h"
 #include "vm/le.h"
@@ -131,53 +136,59 @@ void saveBmp(const std::string& path, const uint16_t* px, int w, int h) {
     SDL_FreeSurface(s);
 }
 
-// ---------------------------------------------------------------- texts of the player
+// ---------------------------------------------------------------- player settings
 
-const char* kDisclaimerIt =
-    "Ark of Time - porting non ufficiale\n\n"
-    "Questo programma è un progetto amatoriale, gratuito e non ufficiale, non affiliato né approvato dai "
-    "titolari dei diritti del gioco. Non contiene alcun file del gioco: serve una copia originale di "
-    "Ark of Time (1997). Il gioco, la grafica, i suoni e i testi appartengono ai rispettivi proprietari. "
-    "Il programma è fornito così com'è, senza alcuna garanzia.\n\n";
-const char* kDisclaimerEn =
-    "Ark of Time - unofficial port\n\n"
-    "This program is a free, unofficial fan project, not affiliated with or endorsed by the owners of the "
-    "game. It contains none of the game's files: an original copy of Ark of Time (1997) is needed. The "
-    "game, its graphics, sounds and texts belong to their owners. The program is provided as is, without "
-    "any warranty.\n\n";
-
-std::string helpText(bool it, int slot, const std::string& slots) {
-    std::string s;
-    if (it) {
-        s = "COMANDI\n"
-            "Mouse: muovi il puntatore, i nomi degli oggetti compaiono al passaggio\n"
-            "Clic sinistro: cammina e scegli\n"
-            "Clic destro: interagisci (per esempio parla con le persone)\n"
-            "Esc: salta il filmato; durante il gioco chiede se uscire\n"
-            "F1: sottotitoli nei filmati\n"
-            "F11 o Alt+Invio: finestra / tutto schermo\n"
-            "F12: questa guida\n"
-            "Il puntatore si usa dopo il filmato iniziale (Esc lo salta) e il primo dialogo.\n\n"
-            "SALVATAGGI ISTANTANEI\n"
-            "Ctrl+1...9: scegli lo slot (ora " + std::to_string(slot) + ")\n"
-            "Ctrl+S: salva nello slot\n"
-            "Ctrl+L: carica dallo slot\n";
-    } else {
-        s = "CONTROLS\n"
-            "Mouse: move the pointer, object names appear when you point at them\n"
-            "Left click: walk and choose\n"
-            "Right click: interact (for example talk to people)\n"
-            "Esc: skip the movie; in the game asks whether to quit\n"
-            "F1: subtitles in the movies\n"
-            "F11 or Alt+Enter: window / full screen\n"
-            "F12: this help\n"
-            "The pointer works after the opening movie (Esc skips it) and the first dialogue.\n\n"
-            "SAVE STATES\n"
-            "Ctrl+1...9: choose the slot (now " + std::to_string(slot) + ")\n"
-            "Ctrl+S: save to the slot\n"
-            "Ctrl+L: load from the slot\n";
+// <save folder>/aotplay.cfg: "name=value" lines
+struct Settings {
+    int volume = 100;
+    bool fullscreen = false;
+    std::string path;
+    void load() {
+        FILE* f = std::fopen(path.c_str(), "rb");
+        if (!f) return;
+        char line[128];
+        while (std::fgets(line, sizeof line, f)) {
+            int v = 0;
+            if (std::sscanf(line, "volume=%d", &v) == 1) volume = std::clamp(v, 0, 100);
+            else if (std::sscanf(line, "fullscreen=%d", &v) == 1) fullscreen = v != 0;
+        }
+        std::fclose(f);
     }
-    return s + slots;
+    void save() const {
+        if (FILE* f = std::fopen(path.c_str(), "wb")) {
+            std::fprintf(f, "volume=%d\nfullscreen=%d\n", volume, fullscreen ? 1 : 0);
+            std::fclose(f);
+        }
+    }
+};
+
+// 160x120 picture of the game screen (RGB555) for the save slot cards
+bool saveThumb(const std::string& path, const uint16_t* px, int w, int h) {
+    const int tw = 160, th = 120;
+    SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, tw, th, 24, SDL_PIXELFORMAT_RGB24);
+    if (!s) return false;
+    for (int y = 0; y < th; y++) {
+        const int y0 = y * h / th, y1 = std::max(y0 + 1, (y + 1) * h / th);
+        uint8_t* row = static_cast<uint8_t*>(s->pixels) + y * s->pitch;
+        for (int x = 0; x < tw; x++) {
+            const int x0 = x * w / tw, x1 = std::max(x0 + 1, (x + 1) * w / tw);
+            int r = 0, g = 0, b = 0, n = 0;
+            for (int sy = y0; sy < y1; sy++)
+                for (int sx = x0; sx < x1; sx++) {
+                    const uint16_t p = px[sy * w + sx];
+                    r += (p >> 10) & 31;
+                    g += (p >> 5) & 31;
+                    b += p & 31;
+                    n++;
+                }
+            row[x * 3 + 0] = uint8_t(r * 255 / (31 * n));
+            row[x * 3 + 1] = uint8_t(g * 255 / (31 * n));
+            row[x * 3 + 2] = uint8_t(b * 255 / (31 * n));
+        }
+    }
+    const bool ok = SDL_SaveBMP(s, path.c_str()) == 0;
+    SDL_FreeSurface(s);
+    return ok;
 }
 
 // ---------------------------------------------------------------- save state slots
@@ -195,14 +206,7 @@ struct Slots {
         std::strftime(buf, sizeof buf, "%d/%m %H:%M", std::localtime(&t));
         return buf;
     }
-    std::string list() const {
-        std::string s;
-        for (int n = 1; n <= 9; n++) {
-            const std::string w = when(n);
-            s += "  " + std::to_string(n) + ": " + (w.empty() ? (it ? "vuoto" : "empty") : w) + "\n";
-        }
-        return s;
-    }
+    std::string thumb(int n) const { return (std::filesystem::path(dir) / ("slot" + std::to_string(n) + ".bmp")).string(); }
 };
 
 struct Game {
@@ -335,30 +339,19 @@ int main(int argc, char** argv) {
         return 1;
     }
     const bool it = std::toupper(uint8_t(language)) == 'I';
+    std::error_code fsErr;
+    std::filesystem::create_directories(saveDir, fsErr);
     Slots slots;
     slots.dir = (std::filesystem::path(saveDir) / "stati").string();
     slots.it = it;
     int slot = 1;
-    // start window: disclaimer and controls, until the player asks not to see it again
+    Settings settings;
+    settings.path = (std::filesystem::path(saveDir) / "aotplay.cfg").string();
+    settings.load();
+    if (fullscreen) settings.fullscreen = true;
+    else fullscreen = settings.fullscreen;
+    // once there, the start card is not shown any more
     const std::string seenMark = (std::filesystem::path(saveDir) / "avvertenze-lette").string();
-    if (!std::filesystem::exists(seenMark)) {
-        const std::string text = std::string(it ? kDisclaimerIt : kDisclaimerEn) + helpText(it, slot, "");
-        const SDL_MessageBoxButtonData buttons[] = {
-            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, it ? "Gioca" : "Play"},
-            {0, 1, it ? "Gioca, non mostrare più" : "Play, don't show again"},
-            {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 2, it ? "Esci" : "Quit"},
-        };
-        const SDL_MessageBoxData box{SDL_MESSAGEBOX_INFORMATION, nullptr, "Ark of Time", text.c_str(), 3, buttons, nullptr};
-        int choice = 0;
-        if (SDL_ShowMessageBox(&box, &choice) == 0) {  // no message box (e.g. no display): play
-            if (choice == 2) {
-                SDL_Quit();
-                return 0;
-            }
-            if (choice == 1)
-                if (FILE* f = std::fopen(seenMark.c_str(), "wb")) std::fclose(f);
-        }
-    }
 
     if (scale <= 0) {
         SDL_Rect usable{0, 0, 1280, 960};
@@ -393,56 +386,119 @@ int main(int argc, char** argv) {
     SDL_Texture* tex = nullptr;
     int texW = 0, texH = 0;
 
-    int buttons = 0, mx = 0, my = 0;
-    // every motion and button change goes to the game: a quick click is a press and a release
-    // (window coordinates are already screen pixels thanks to the logical size)
-    auto sendMouse = [&]() {
-        const int sh = game.dos->screenH();
-        game.dos->mouseEvent(mx, sh == 200 ? my * 200 / 240 : my, buttons);
+    // where the 4:3 game picture goes, in renderer output pixels (they differ from window
+    // coordinates on high-DPI screens)
+    SDL_Rect area{0, 0, 640, 480};
+    auto layout = [&]() {
+        int ow = 640, oh = 480;
+        SDL_GetRendererOutputSize(ren, &ow, &oh);
+        area.w = std::min(ow, oh * 4 / 3);
+        area.h = area.w * 3 / 4;
+        area.x = (ow - area.w) / 2;
+        area.y = (oh - area.h) / 2;
     };
-    // message shown over the game for a moment (save states)
-    std::string toast;
-    Uint32 toastUntil = 0;
-    auto say = [&](const std::string& m) {
-        toast = m;
-        toastUntil = SDL_GetTicks() + 2500;
-        SDL_SetWindowTitle(win, ("Ark of Time - " + m).c_str());
+    auto toOutput = [&](int wx, int wy, int& ox, int& oy) {
+        int ww = 0, wh = 0, ow = 0, oh = 0;
+        SDL_GetWindowSize(win, &ww, &wh);
+        SDL_GetRendererOutputSize(ren, &ow, &oh);
+        ox = ww > 0 ? wx * ow / ww : wx;
+        oy = wh > 0 ? wy * oh / wh : wy;
     };
-    auto slotName = [&](int n) { return std::string(it ? "SLOT " : "SLOT ") + std::to_string(n); };
-    auto saveSlot = [&](int n) {
+
+    // ---- the overlay: start card, pause menu (F12), messages
+    auto text = std::make_unique<ui::Text>(ren);
+    if (!text->load()) std::fprintf(stderr, "nessun font di sistema trovato: il menu usa lettere semplici\n");
+    ui::MenuHost host;
+    auto menu = std::make_unique<ui::Menu>(ren, *text, host);
+    std::map<int, SDL_Texture*> thumbs;  // slot pictures, loaded when the menu shows them
+    auto dropThumb = [&](int n) {
+        auto f = thumbs.find(n);
+        if (f == thumbs.end()) return;
+        if (f->second) SDL_DestroyTexture(f->second);
+        thumbs.erase(f);
+    };
+    bool quit = false;
+    auto setFullscreen = [&](bool on) {
+        fullscreen = on;
+        SDL_SetWindowFullscreen(win, on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+        settings.fullscreen = on;
+        settings.save();
+    };
+    const std::string slotWord = "Slot ";
+    auto saveSlot = [&](int n) -> bool {
         std::string err;
-        if (game.saveTo(slots.path(n), err)) say(slotName(n) + (it ? " SALVATO" : " SAVED"));
-        else {
-            say(slotName(n) + (it ? " ERRORE" : " ERROR"));
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ark of Time", err.c_str(), win);
+        if (!game.saveTo(slots.path(n), err)) {
+            menu->toast((it ? "Salvataggio non riuscito: " : "Save failed: ") + err, 6000);
+            return false;
         }
+        if (game.dos->graphics()) saveThumb(slots.thumb(n), game.dos->screen(), game.dos->screenW(), game.dos->screenH());
+        else std::filesystem::remove(slots.thumb(n), fsErr);
+        dropThumb(n);
+        menu->toast(slotWord + std::to_string(n) + (it ? " salvato" : " saved"));
+        return true;
     };
     bool resync = false;  // after a load the game must learn where the mouse is
-    auto loadSlot = [&](int n) {
+    auto loadSlot = [&](int n) -> bool {
         std::string err;
         if (game.loadFrom(slots.path(n), err)) {
-            say(slotName(n) + (it ? " CARICATO" : " LOADED"));
+            menu->toast(slotWord + std::to_string(n) + (it ? " caricato" : " loaded"));
             if (audioDev) SDL_ClearQueuedAudio(audioDev);
             resync = true;
-        } else if (err.empty()) {
-            say(slotName(n) + (it ? " VUOTO" : " EMPTY"));
-        } else {
-            say(slotName(n) + (it ? " ERRORE" : " ERROR"));
-            const std::string m = (it ? "Impossibile caricare lo slot " : "Cannot load slot ") + std::to_string(n) + ": " + err;
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ark of Time", m.c_str(), win);
+            return true;
         }
+        if (err.empty()) menu->toast(slotWord + std::to_string(n) + (it ? " vuoto" : " empty"));
+        else menu->toast((it ? "Impossibile caricare lo slot " : "Cannot load slot ") + std::to_string(n) + ": " + err, 6000);
+        return false;
     };
-    auto showHelp = [&]() {
-        if (audioDev) SDL_PauseAudioDevice(audioDev, 1);
-        if (fullscreen) SDL_SetWindowFullscreen(win, 0);  // a message box over full screen can hide behind it
-        const std::string text = helpText(it, slot, slots.list());
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, it ? "Ark of Time - guida" : "Ark of Time - help", text.c_str(), win);
-        if (fullscreen) SDL_SetWindowFullscreen(win, SDL_WINDOW_FULLSCREEN_DESKTOP);
-        if (audioDev) {
-            SDL_ClearQueuedAudio(audioDev);
-            SDL_PauseAudioDevice(audioDev, 0);
+    host.italian = it;
+    host.saveFolder = slots.dir;
+    host.slotWhen = [&](int n) { return slots.when(n); };
+    host.slotThumb = [&](int n) -> SDL_Texture* {
+        auto f = thumbs.find(n);
+        if (f != thumbs.end()) return f->second;
+        SDL_Texture* t = nullptr;
+        if (SDL_Surface* s = SDL_LoadBMP(slots.thumb(n).c_str())) {
+            t = SDL_CreateTextureFromSurface(ren, s);
+            SDL_FreeSurface(s);
+#if SDL_VERSION_ATLEAST(2, 0, 12)
+            if (t) SDL_SetTextureScaleMode(t, SDL_ScaleModeLinear);
+#endif
         }
+        thumbs[n] = t;
+        return t;
     };
+    host.quickSlot = [&]() { return slot; };
+    host.save = saveSlot;
+    host.load = loadSlot;
+    host.quit = [&]() { quit = true; };
+    host.fullscreen = [&]() { return fullscreen; };
+    host.toggleFullscreen = [&]() { setFullscreen(!fullscreen); };
+    host.volume = [&]() { return settings.volume; };
+    host.setVolume = [&](int v) {
+        settings.volume = v;
+        settings.save();
+    };
+    host.welcomeAtStart = [&]() { return !std::filesystem::exists(seenMark, fsErr); };
+    host.setWelcomeAtStart = [&](bool on) {
+        if (on) std::filesystem::remove(seenMark, fsErr);
+        else if (FILE* f = std::fopen(seenMark.c_str(), "wb")) std::fclose(f);
+    };
+    if (host.welcomeAtStart()) menu->open(ui::Menu::Screen::Welcome);
+    else menu->toast(it ? "F12: menu, salvataggi e comandi" : "F12: menu, saves and controls", 4000);
+
+    int buttons = 0, mx = 0, my = 0;  // the mouse in game screen pixels
+    auto sendMouse = [&]() { game.dos->mouseEvent(mx, my, buttons); };
+    auto gameMouse = [&](int wx, int wy) {
+        int ox = 0, oy = 0;
+        toOutput(wx, wy, ox, oy);
+        const bool g = game.dos->graphics();
+        const int sw = g ? game.dos->screenW() : 640, sh = g ? game.dos->screenH() : 480;
+        mx = std::clamp((ox - area.x) * sw / std::max(1, area.w), 0, sw - 1);
+        my = std::clamp((oy - area.y) * sh / std::max(1, area.h), 0, sh - 1);
+    };
+    // keys and buttons pressed in the menu: their release does not reach the game
+    std::vector<bool> menuKeys(SDL_NUM_SCANCODES, false);
+    int menuButtons = 0;
 
     // AOTPLAY_EVENTS (tests): "seconds:what[:x:y]" separated by commas, what = m (move),
     // l / L (left down / up), r / R (right), k<hex> (key, SDL scancode), s (save aotplay-N.bmp), q (quit),
@@ -475,7 +531,7 @@ int main(int argc, char** argv) {
     const Uint64 start = SDL_GetPerformanceCounter();
 
     Uint64 last = SDL_GetPerformanceCounter();
-    bool quit = false;
+    bool wasOpen = false;
     while (!quit && game.cpu.ok()) {
         const double elapsed = double(SDL_GetPerformanceCounter() - start) / double(SDL_GetPerformanceFrequency());
         while (nextScripted < script.size() && script[nextScripted].t <= elapsed) {
@@ -527,28 +583,38 @@ int main(int argc, char** argv) {
                 case SDL_QUIT: quit = true; break;
                 case SDL_KEYDOWN:
                 case SDL_KEYUP: {
-                    if (e.key.repeat) break;
+                    const SDL_Scancode sk = e.key.keysym.scancode;
+                    const bool down = e.type == SDL_KEYDOWN;
+                    if (e.key.repeat && !(down && menu->isOpen())) break;  // the menu takes repeated arrows
+                    if (!down && sk < SDL_NUM_SCANCODES && menuKeys[sk]) {
+                        menuKeys[sk] = false;
+                        break;
+                    }
                     // F11 / Alt+Enter: window <-> full screen (not passed to the game)
-                    const bool toggle = e.key.keysym.scancode == SDL_SCANCODE_F11 ||
-                                        (e.key.keysym.scancode == SDL_SCANCODE_RETURN && (e.key.keysym.mod & KMOD_ALT));
-                    if (toggle) {
-                        if (e.type == SDL_KEYDOWN) {
-                            fullscreen = !fullscreen;
-                            SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+                    if (sk == SDL_SCANCODE_F11 || (sk == SDL_SCANCODE_RETURN && (e.key.keysym.mod & KMOD_ALT))) {
+                        if (down && !e.key.repeat) setFullscreen(!fullscreen);
+                        break;
+                    }
+                    if (menu->isOpen()) {
+                        if (down) {
+                            if (sk < SDL_NUM_SCANCODES) menuKeys[sk] = true;
+                            menu->key(sk);
                         }
                         break;
                     }
-                    // player keys (not passed to the game): F12 help, Ctrl+1..9 slot, Ctrl+S save, Ctrl+L load
-                    const SDL_Scancode sk = e.key.keysym.scancode;
+                    // player keys (not passed to the game): F12 menu, Ctrl+1..9 slot, Ctrl+S save, Ctrl+L load
                     const bool ctrl = (e.key.keysym.mod & KMOD_CTRL) != 0;
                     const bool digit = sk >= SDL_SCANCODE_1 && sk <= SDL_SCANCODE_9;
                     if (sk == SDL_SCANCODE_F12 || (ctrl && (digit || sk == SDL_SCANCODE_S || sk == SDL_SCANCODE_L))) {
-                        if (e.type != SDL_KEYDOWN) break;
-                        if (sk == SDL_SCANCODE_F12) showHelp();
-                        else if (digit) {
+                        if (!down) break;
+                        if (sk == SDL_SCANCODE_F12) {
+                            menuKeys[sk] = true;
+                            menu->open(ui::Menu::Screen::Pause);
+                        } else if (digit) {
                             slot = 1 + (sk - SDL_SCANCODE_1);
                             const std::string w = slots.when(slot);
-                            say(slotName(slot) + (w.empty() ? (it ? " - VUOTO" : " - EMPTY") : " - " + w));
+                            menu->toast((it ? "Slot rapido " : "Quick slot ") + std::to_string(slot) + " · " +
+                                        (w.empty() ? (it ? "vuoto" : "empty") : w));
                         } else if (sk == SDL_SCANCODE_S) saveSlot(slot);
                         else loadSlot(slot);
                         last = SDL_GetPerformanceCounter();  // no catch-up for the time spent here
@@ -557,67 +623,102 @@ int main(int argc, char** argv) {
                     const int code = pcScancode(sk);
                     if (!code) break;
                     if (code & 0x100) game.dos->keyEvent(0xE0);
-                    game.dos->keyEvent(uint8_t((code & 0x7F) | (e.type == SDL_KEYUP ? 0x80 : 0)));
+                    game.dos->keyEvent(uint8_t((code & 0x7F) | (down ? 0 : 0x80)));
                     break;
                 }
                 case SDL_MOUSEMOTION:
-                    mx = e.motion.x;
-                    my = e.motion.y;
-                    sendMouse();
+                    if (menu->isOpen()) {
+                        int ox = 0, oy = 0;
+                        toOutput(e.motion.x, e.motion.y, ox, oy);
+                        menu->mouseMove(ox, oy);
+                    } else {
+                        gameMouse(e.motion.x, e.motion.y);
+                        sendMouse();
+                    }
                     break;
                 case SDL_MOUSEBUTTONDOWN:
                 case SDL_MOUSEBUTTONUP: {
                     const int bit = e.button.button == SDL_BUTTON_LEFT ? 1 : e.button.button == SDL_BUTTON_RIGHT ? 2 : 4;
-                    buttons = e.type == SDL_MOUSEBUTTONDOWN ? (buttons | bit) : (buttons & ~bit);
-                    mx = e.button.x;
-                    my = e.button.y;
+                    const bool down = e.type == SDL_MOUSEBUTTONDOWN;
+                    if (!down && (menuButtons & bit)) {
+                        menuButtons &= ~bit;
+                        break;
+                    }
+                    if (menu->isOpen()) {
+                        if (down) {
+                            menuButtons |= bit;
+                            int ox = 0, oy = 0;
+                            toOutput(e.button.x, e.button.y, ox, oy);
+                            if (bit == 1) menu->mouseDown(ox, oy);
+                            else menu->mouseMove(ox, oy);
+                        }
+                        break;
+                    }
+                    buttons = down ? (buttons | bit) : (buttons & ~bit);
+                    gameMouse(e.button.x, e.button.y);
                     sendMouse();
                     break;
                 }
             }
         }
 
-        if (resync) {
+        // the game stands still while a menu is open
+        const bool open = menu->isOpen();
+        if (open != wasOpen) {
+            wasOpen = open;
+            SDL_ShowCursor(open ? SDL_ENABLE : SDL_DISABLE);
+            if (audioDev) {
+                SDL_ClearQueuedAudio(audioDev);
+                SDL_PauseAudioDevice(audioDev, open ? 1 : 0);
+            }
+            if (!open) {
+                buttons = 0;
+                resync = true;
+            }
+            last = SDL_GetPerformanceCounter();
+        }
+        if (resync && !open) {
             resync = false;
             sendMouse();
         }
         const Uint64 now = SDL_GetPerformanceCounter();
         double ms = double(now - last) * 1000.0 / double(SDL_GetPerformanceFrequency());
         last = now;
-        game.run(std::min(ms, 50.0));
-        audio.clear();
-        game.dos->takeAudio(audio);
-        if (audioDev && !audio.empty()) {
-            // keep the latency low: if the queue grows (emulation ahead), drop
-            const Uint32 queued = SDL_GetQueuedAudioSize(audioDev);
-            if (queued == 0) {  // ran dry (start, or a slow frame): a little cushion against crackles
-                const std::vector<int16_t> cushion(size_t(Miles::kOutRate) * 2 * 60 / 1000, 0);
-                SDL_QueueAudio(audioDev, cushion.data(), Uint32(cushion.size() * 2));
+        if (!open) {
+            game.run(std::min(ms, 50.0));
+            audio.clear();
+            game.dos->takeAudio(audio);
+            if (settings.volume < 100)
+                for (int16_t& s : audio) s = int16_t(s * settings.volume / 100);
+            if (audioDev && !audio.empty()) {
+                // keep the latency low: if the queue grows (emulation ahead), drop
+                const Uint32 queued = SDL_GetQueuedAudioSize(audioDev);
+                if (queued == 0) {  // ran dry (start, or a slow frame): a little cushion against crackles
+                    const std::vector<int16_t> cushion(size_t(Miles::kOutRate) * 2 * 60 / 1000, 0);
+                    SDL_QueueAudio(audioDev, cushion.data(), Uint32(cushion.size() * 2));
+                }
+                if (queued < Uint32(Miles::kOutRate * 4 / 4))  // under 250 ms
+                    SDL_QueueAudio(audioDev, audio.data(), Uint32(audio.size() * 2));
             }
-            if (queued < Uint32(Miles::kOutRate * 4 / 4))  // under 250 ms
-                SDL_QueueAudio(audioDev, audio.data(), Uint32(audio.size() * 2));
         }
 
-        if (game.dos->graphics()) {
+        layout();
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+        SDL_RenderClear(ren);
+        const bool picture = game.dos->graphics();
+        if (picture) {
             const int w = game.dos->screenW(), h = game.dos->screenH();
             if (w != texW || h != texH) {
                 if (tex) SDL_DestroyTexture(tex);
                 tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB555, SDL_TEXTUREACCESS_STREAMING, w, h);
-                SDL_RenderSetLogicalSize(ren, w, h * (w == 320 ? 6 : 5) / 5);  // mode 13h: 4:3 aspect
                 texW = w;
                 texH = h;
             }
-            SDL_UpdateTexture(tex, nullptr, game.dos->screen(), w * 2);
-            SDL_RenderClear(ren);
-            SDL_RenderCopy(ren, tex, nullptr, nullptr);
-            if (!toast.empty() && SDL_TICKS_PASSED(SDL_GetTicks(), toastUntil)) {
-                toast.clear();
-                SDL_SetWindowTitle(win, "Ark of Time");
-            }
-            if (!toast.empty()) overlay::drawMessage(ren, w, toast);
-        } else {
-            SDL_RenderClear(ren);
+            if (!open) SDL_UpdateTexture(tex, nullptr, game.dos->screen(), w * 2);
+            SDL_RenderCopy(ren, tex, nullptr, &area);  // mode 13h (320x200) stretched to 4:3 as well
         }
+        menu->draw(area, picture);
+        menu->drawToast(area);
         if (wantWindowShot) {  // tests: what the player sees, before it is presented
             wantWindowShot = false;
             int ow = 0, oh = 0;
@@ -632,6 +733,10 @@ int main(int argc, char** argv) {
     }
     game.report();
     if (audioDev) SDL_CloseAudioDevice(audioDev);
+    for (auto& [n, t] : thumbs)
+        if (t) SDL_DestroyTexture(t);
+    menu.reset();  // their textures go before the renderer
+    text.reset();
     if (tex) SDL_DestroyTexture(tex);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);

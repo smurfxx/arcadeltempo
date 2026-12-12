@@ -59,16 +59,23 @@ Confronto con l'originale in DOSBox 0.74-3 (installato da `INSTALL.EXE`, Sound B
 sottotitoli spenti con l'audio e accesi da F1, stesso dialogo iniziale con Kendal dopo Esc; il puntatore si usa solo
 alla fine di quel dialogo (circa 2 minuti), poi i nomi degli oggetti compaiono al passaggio. L'installatore scrive
 `AOT.INI` = `01 00 01 00 01 00 64 00 64 00 00 00` + lettera del CD + lingua, come l'host.
-All'avvio una finestra mostra le avvertenze (porting amatoriale non ufficiale, serve il gioco originale) e i
-comandi; "Gioca, non mostrare più" la nasconde in seguito (file `avvertenze-lette` nella cartella dei salvataggi).
-F12 mostra di nuovo i comandi e lo stato degli slot.
+**Overlay nel gioco** (`src/ui/`): disegnato dentro l'immagine del gioco alla risoluzione dello schermo, non in
+finestre di sistema. Al primo avvio una scheda mostra le avvertenze (porting amatoriale non ufficiale, serve il gioco
+originale) e i comandi, con "Non mostrare più all'avvio" (file `avvertenze-lette` nella cartella dei salvataggi).
+F12 apre il menu di pausa: Riprendi, Salva partita e Carica partita (9 slot con anteprima, data e ora; uno slot pieno
+si sovrascrive con un secondo clic), Comandi, Opzioni (schermo intero, volume, scheda iniziale), Informazioni, Esci.
+Il gioco resta fermo finché il menu è aperto; si usa con il mouse o con frecce, Invio ed Esc. I messaggi brevi
+("Slot 2 salvato") compaiono in basso. Le lettere vengono da un font TrueType già presente nel sistema (Segoe UI su
+Windows, DejaVu/Noto/Liberation su Linux, Roboto su Android), rasterizzato dai contorni da `ui/font.cpp`: nessun font
+nel repository, nessuna libreria in più; senza font si usano maiuscole 5×7 interne. Volume e schermo intero restano
+in `<cartella dei salvataggi>/aotplay.cfg`.
 
-**Salvataggi istantanei**: Ctrl+1…9 sceglie lo slot, Ctrl+S salva, Ctrl+L carica, in qualsiasi momento (anche
-durante filmati e dialoghi). Lo stato è l'intera macchina emulata: CPU, 64 MB di memoria (salvate solo le pagine
-non vuote, circa 8 MB per slot), file aperti con la loro posizione, timer, mouse, video e audio Miles; i file sono in
-`<cartella dei salvataggi>/stati/slotN.aots`. Un messaggio in alto conferma ("SLOT 2 SALVATO"). Uno stato si carica
-solo con lo stesso `AOT.EX_` e la stessa scelta di audio (`--nosound`); se il file è danneggiato la partita in corso
-resta com'era. F2, F3, F5, F6, F8 e F10 li usa il gioco, quindi i comandi del player stanno su Ctrl e F11/F12.
+**Salvataggi istantanei**: dal menu, oppure al volo con Ctrl+1…9 (slot rapido), Ctrl+S salva, Ctrl+L carica, in
+qualsiasi momento (anche durante filmati e dialoghi). Lo stato è l'intera macchina emulata: CPU, 64 MB di memoria
+(salvate solo le pagine non vuote, circa 8 MB per slot), file aperti con la loro posizione, timer, mouse, video e audio
+Miles; i file sono in `<cartella dei salvataggi>/stati/slotN.aots`, con l'anteprima `slotN.bmp` (160×120). Uno stato
+si carica solo con lo stesso `AOT.EX_` e la stessa scelta di audio (`--nosound`); se il file è danneggiato la partita
+in corso resta com'era. F2, F3, F5, F6, F8 e F10 li usa il gioco, quindi i comandi del player stanno su Ctrl e F11/F12.
 Prova: `AOTVM_SAVE="20:s.aots"` e poi `AOTVM_LOAD=s.aots` con `aotvm boot` danno a 30 s lo stesso schermo e lo
 stesso audio, campione per campione, della partita continua.
 
@@ -168,7 +175,8 @@ Prove (`aotvm`):
   aperti, porte e campioni avviati. `aotplay` accetta `AOTPLAY_EVENTS="2:k29,7:m:400:660,8:l:400:660,8.03:L:400:660,9:s,13:q"`
   (secondi:evento, in coordinate della finestra): gli eventi passano da SDL come quelli veri; con
   `SDL_VIDEODRIVER=dummy` gira senza finestra. Altri eventi: `v:N` / `c:N` salva / carica lo slot N, `p` salva
-  l'intera finestra (messaggi compresi) in `aotplay-win-N.bmp`. Con l'audio: musica del filmato iniziale, ambiente dell'ufficio con dissolvenza
+  l'intera finestra (overlay compreso) in `aotplay-win-N.bmp`. Con una cartella di salvataggi nuova
+  parte la scheda iniziale: `1:k28` (Invio) la chiude. Con l'audio: musica del filmato iniziale, ambiente dell'ufficio con dissolvenza
   in entrata, dialogo con Kendal con le battute parlate e il testo che avanza alla fine di ciascuna.
 
 Prove (`aotvm`):

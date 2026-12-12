@@ -39,7 +39,8 @@ add_executable(aotvm tools/aotvm.cpp src/archive.cpp src/unpack.cpp src/vm/le.cp
 target_link_libraries(aotvm PRIVATE SDL2::SDL2)
 
 # the original game on the interpreter
-add_executable(aotplay src/play.cpp src/vm/le.cpp src/vm/cpu.cpp src/vm/dos.cpp src/vm/miles.cpp)
+add_executable(aotplay src/play.cpp src/ui/font.cpp src/ui/menu.cpp src/vm/le.cpp src/vm/cpu.cpp src/vm/dos.cpp src/vm/miles.cpp)
+target_include_directories(aotplay PRIVATE src)
 if(TARGET SDL2::SDL2main)
   target_link_libraries(aotplay PRIVATE SDL2::SDL2main)
 endif()

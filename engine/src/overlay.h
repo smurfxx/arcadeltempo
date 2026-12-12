@@ -1,5 +1,5 @@
-// Short messages drawn over the game (save states, slots) with a built-in 5x7 font:
-// capital letters, digits and a few signs; other characters are drawn as spaces.
+// Built-in 5x7 capitals, digits and a few signs: the letters of the overlay (ui/font) when the
+// system has no TrueType font it can use. drawMessage is a plain message box drawn with them.
 #pragma once
 
 #include <SDL.h>
