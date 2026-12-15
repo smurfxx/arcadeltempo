@@ -16,6 +16,8 @@
 // Save states of the whole emulated machine: Ctrl+1..9 picks the quick slot, Ctrl+S saves,
 // Ctrl+L loads; the files go to <save folder>/stati/slotN.aots (+ slotN.bmp, the picture).
 // Volume and full screen are remembered in <save folder>/aotplay.cfg.
+// Game controllers work too (see pad.h): sticks for the pointer, A / B for the mouse buttons,
+// Start for the menu. On a Steam Deck (or in Steam's gaming mode) the game starts in full screen.
 //
 // --seconds/--screenshot run without a window for S seconds of emulated time and
 // save the last screen (for tests).
@@ -37,6 +39,7 @@
 
 #include "bytes.h"
 #include "fsutil.h"
+#include "pad.h"
 #include "ui/font.h"
 #include "ui/menu.h"
 #include "vm/cpu.h"
@@ -335,7 +338,7 @@ int main(int argc, char** argv) {
     }
 
     SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");  // real pixels, not a blurry stretch
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) != 0) {
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return 1;
     }
@@ -351,6 +354,8 @@ int main(int argc, char** argv) {
     settings.load();
     if (fullscreen) settings.fullscreen = true;
     else fullscreen = settings.fullscreen;
+    const bool handheld = pad::handheld();
+    if (handheld) fullscreen = true;  // Steam Deck: always the whole screen (not stored in the settings)
     // once there, the start card is not shown any more
     const std::string seenMark = (std::filesystem::path(saveDir) / "avvertenze-lette").string();
 
@@ -479,31 +484,46 @@ int main(int argc, char** argv) {
         settings.volume = v;
         settings.save();
     };
+    pad::Pads pads;
+    host.gamepad = [&]() { return pads.any(); };
+    host.handheld = handheld;
     host.welcomeAtStart = [&]() { return !std::filesystem::exists(seenMark, fsErr); };
     host.setWelcomeAtStart = [&](bool on) {
         if (on) std::filesystem::remove(seenMark, fsErr);
         else if (FILE* f = std::fopen(seenMark.c_str(), "wb")) std::fclose(f);
     };
     if (host.welcomeAtStart()) menu->open(ui::Menu::Screen::Welcome);
+    else if (handheld) menu->toast(it ? "Start: menu, salvataggi e comandi" : "Start: menu, saves and controls", 4000);
     else menu->toast(it ? "F12: menu, salvataggi e comandi" : "F12: menu, saves and controls", 4000);
 
     int buttons = 0, mx = 0, my = 0;  // the mouse in game screen pixels
+    float ptrX = 0.5f, ptrY = 0.5f;      // the same, 0..1 across the screen (moved by the controller)
     auto sendMouse = [&]() { game.dos->mouseEvent(mx, my, buttons); };
+    auto screenSize = [&](int& sw, int& sh) {
+        const bool g = game.dos->graphics();
+        sw = g ? game.dos->screenW() : 640;
+        sh = g ? game.dos->screenH() : 480;
+    };
     auto gameMouse = [&](int wx, int wy) {
         int ox = 0, oy = 0;
         toOutput(wx, wy, ox, oy);
-        const bool g = game.dos->graphics();
-        const int sw = g ? game.dos->screenW() : 640, sh = g ? game.dos->screenH() : 480;
+        int sw = 640, sh = 480;
+        screenSize(sw, sh);
         mx = std::clamp((ox - area.x) * sw / std::max(1, area.w), 0, sw - 1);
         my = std::clamp((oy - area.y) * sh / std::max(1, area.h), 0, sh - 1);
+        ptrX = (mx + 0.5f) / sw;
+        ptrY = (my + 0.5f) / sh;
     };
+    // controller buttons pressed in the menu: their release does not reach the game
+    Uint32 padMenuButtons = 0;
     // keys and buttons pressed in the menu: their release does not reach the game
     std::vector<bool> menuKeys(SDL_NUM_SCANCODES, false);
     int menuButtons = 0;
 
     // AOTPLAY_EVENTS (tests): "seconds:what[:x:y]" separated by commas, what = m (move),
     // l / L (left down / up), r / R (right), k<hex> (key, SDL scancode), s (save aotplay-N.bmp), q (quit),
-    // v / c (save / load the state slot given as x), p (save the whole window, overlay included, as aotplay-win-N.bmp);
+    // v / c (save / load the state slot given as x), p (save the whole window, overlay included, as aotplay-win-N.bmp),
+    // j<N> / J<N> (virtual controller button N down / up, SDL_GameControllerButton), a:axis:value (its stick);
     // x, y are window coordinates. The events go through SDL like real ones.
     struct Scripted {
         double t;
@@ -526,6 +546,17 @@ int main(int argc, char** argv) {
             }
         }
     }
+    // a virtual controller for the scripted j / J / a events, there from the start like a real one
+    SDL_Joystick* virtualPad = nullptr;
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+    for (const Scripted& sc : script)
+        if (!virtualPad && (sc.what[0] == 'j' || sc.what[0] == 'J' || sc.what[0] == 'a')) {
+            const int index = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX,
+                                                        SDL_CONTROLLER_BUTTON_MAX, 0);
+            if (index >= 0) virtualPad = SDL_JoystickOpen(index);
+            if (!virtualPad) std::fprintf(stderr, "controller virtuale: %s\n", SDL_GetError());
+        }
+#endif
     size_t nextScripted = 0;
     bool wantWindowShot = false;
     int shots = 0;
@@ -570,6 +601,14 @@ int main(int argc, char** argv) {
                 continue;
             } else if (w == 'p') {
                 wantWindowShot = true;
+                continue;
+            } else if (w == 'j' || w == 'J' || w == 'a') {
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+                if (virtualPad) {
+                    if (w == 'a') SDL_JoystickSetVirtualAxis(virtualPad, sc.x, Sint16(sc.y));
+                    else SDL_JoystickSetVirtualButton(virtualPad, std::atoi(sc.what.c_str() + 1), w == 'j');
+                }
+#endif
                 continue;
             } else if (w == 'v' || w == 'c') {
                 if (w == 'v') saveSlot(sc.x);
@@ -625,6 +664,60 @@ int main(int argc, char** argv) {
                     if (!code) break;
                     if (code & 0x100) game.dos->keyEvent(0xE0);
                     game.dos->keyEvent(uint8_t((code & 0x7F) | (down ? 0 : 0x80)));
+                    break;
+                }
+                case SDL_CONTROLLERDEVICEADDED: {
+                    const bool first = !pads.any();
+                    pads.add(e.cdevice.which);
+                    if (first && pads.any() && !handheld && !menu->isOpen())
+                        menu->toast(it ? "Controller collegato: Start apre il menu" : "Controller connected: Start opens the menu");
+                    break;
+                }
+                case SDL_CONTROLLERDEVICEREMOVED: pads.remove(e.cdevice.which); break;
+                case SDL_CONTROLLERBUTTONDOWN:
+                case SDL_CONTROLLERBUTTONUP: {
+                    const Uint8 b = e.cbutton.button;
+                    const bool down = e.type == SDL_CONTROLLERBUTTONDOWN;
+                    const Uint32 bbit = 1u << (b & 31);
+                    if (!down && (padMenuButtons & bbit)) {
+                        padMenuButtons &= ~bbit;
+                        break;
+                    }
+                    if (menu->isOpen()) {
+                        const SDL_Scancode k = pad::menuKey(b);
+                        if (down && k != SDL_SCANCODE_UNKNOWN) {
+                            padMenuButtons |= bbit;
+                            menu->key(k);
+                        }
+                        break;
+                    }
+                    auto gameKey = [&](uint8_t code) { game.dos->keyEvent(uint8_t(code | (down ? 0 : 0x80))); };
+                    switch (pad::actionFor(b)) {
+                        case pad::Action::LeftClick:
+                        case pad::Action::RightClick: {
+                            const int bit = pad::actionFor(b) == pad::Action::LeftClick ? 1 : 2;
+                            buttons = down ? (buttons | bit) : (buttons & ~bit);
+                            sendMouse();
+                            break;
+                        }
+                        case pad::Action::Menu:
+                            if (down) {
+                                padMenuButtons |= bbit;
+                                menu->open(ui::Menu::Screen::Pause);
+                            }
+                            break;
+                        case pad::Action::Escape: gameKey(0x01); break;
+                        case pad::Action::Yes: gameKey(0x15); break;
+                        case pad::Action::No: gameKey(0x31); break;
+                        case pad::Action::Subtitles: gameKey(0x3B); break;
+                        case pad::Action::QuickSave:
+                            if (down) {
+                                saveSlot(slot);
+                                last = SDL_GetPerformanceCounter();
+                            }
+                            break;
+                        case pad::Action::None: break;
+                    }
                     break;
                 }
                 case SDL_MOUSEMOTION:
@@ -685,6 +778,26 @@ int main(int argc, char** argv) {
         const Uint64 now = SDL_GetPerformanceCounter();
         double ms = double(now - last) * 1000.0 / double(SDL_GetPerformanceFrequency());
         last = now;
+        if (open) {
+            const SDL_Scancode k = pads.menuRepeat(SDL_GetTicks());
+            if (k != SDL_SCANCODE_UNKNOWN) menu->key(k);
+        } else if (pads.any()) {  // the controller moves the pointer
+            float vx = 0, vy = 0;
+            pads.velocity(vx, vy);
+            if (vx != 0 || vy != 0) {
+                const float dt = float(std::min(ms, 50.0) / 1000.0);
+                ptrX = std::clamp(ptrX + vx * dt, 0.0f, 0.9999f);
+                ptrY = std::clamp(ptrY + vy * dt, 0.0f, 0.9999f);
+                int sw = 640, sh = 480;
+                screenSize(sw, sh);
+                const int nx = int(ptrX * sw), ny = int(ptrY * sh);
+                if (nx != mx || ny != my) {
+                    mx = nx;
+                    my = ny;
+                    sendMouse();
+                }
+            }
+        }
         if (!open) {
             game.run(std::min(ms, 50.0));
             audio.clear();
@@ -715,6 +828,10 @@ int main(int argc, char** argv) {
                 texW = w;
                 texH = h;
             }
+#if SDL_VERSION_ATLEAST(2, 0, 12)
+            const bool whole = area.w % w == 0 && area.h % h == 0;
+            SDL_SetTextureScaleMode(tex, whole ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
+#endif
             if (!open) SDL_UpdateTexture(tex, nullptr, game.dos->screen(), w * 2);
             SDL_RenderCopy(ren, tex, nullptr, &area);  // mode 13h (320x200) stretched to 4:3 as well
         }

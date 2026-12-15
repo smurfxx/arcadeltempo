@@ -39,6 +39,15 @@ impostazioni locali (`LANG=it_IT.UTF-8` → italiano), oppure `--lang I`. Per un
 `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ./build/aotplay ~/giochi/ArkOfTime --seconds 60 --screenshot prova.bmp`.
 Con SDL più vecchie della 2.0.20 il CMake crea da sé il target `SDL2::SDL2`.
 
+**Steam Deck / pacchetto Linux**: `engine/steamdeck/package.sh` crea `dist/ArkOfTime-linux-x86_64.tar.gz` con
+`aotplay` (libstdc++ statica, `-DAOT_PORTABLE=ON`), il launcher `ArkOfTime.sh` da aggiungere a Steam come gioco
+non di Steam e le istruzioni (`LEGGIMI.txt`). Con `--runtime` compila dentro l'SDK del Steam Runtime 3 "sniper"
+(Docker o Podman), con glibc vecchia e SDL2 incluso: è il pacchetto da distribuire. Lo stesso fa il workflow
+`.github/workflows/steamdeck.yml` su GitHub. Il launcher cerca i file del CD in `ArkOfTime/gioco`, `~/Games/ArkOfTime`,
+`$AOT_GAME_DIR` o su un CD/scheda SD montati, e scrive il registro in `~/.local/share/Trecision/ArkOfTime/aotplay.log`.
+Sulla Deck (`SteamDeck=1`, o nella modalità Gioco di Steam) il gioco parte sempre a tutto schermo; quando l'immagine
+non è un multiplo intero (640×480 su 1280×800) viene scalata in modo morbido.
+
 Android è previsto: i file vengono letti con `SDL_RWops`, che su Android funziona anche con gli asset.
 
 ## Uso
@@ -64,7 +73,14 @@ finestre di sistema. Al primo avvio una scheda mostra le avvertenze (porting ama
 originale) e i comandi, con "Non mostrare più all'avvio" (file `avvertenze-lette` nella cartella dei salvataggi).
 F12 apre il menu di pausa: Riprendi, Salva partita e Carica partita (9 slot con anteprima, data e ora; uno slot pieno
 si sovrascrive con un secondo clic), Comandi, Opzioni (schermo intero, volume, scheda iniziale), Informazioni, Esci.
-Il gioco resta fermo finché il menu è aperto; si usa con il mouse o con frecce, Invio ed Esc. I messaggi brevi
+Il gioco resta fermo finché il menu è aperto; si usa con il mouse, con frecce, Invio ed Esc o con un controller.
+
+**Controller** (`src/pad.h`, SDL GameController: Steam Deck, Xbox, PlayStation…): le levette muovono il puntatore
+del gioco (zona morta radiale e curva quadratica), la croce lo muove piano, LT tenuto premuto lo rallenta; A e B sono
+clic sinistro e destro, View/Back è Esc, Y e X sono i tasti Y e N (domanda di uscita), LB è F1 (sottotitoli), RB il
+salvataggio rapido, Start/Menu apre il menu del player. Nel menu: croce o levetta sinistra per spostarsi, A sceglie,
+B chiude. Con un controller collegato la scheda iniziale e la pagina Comandi mostrano i suoi tasti. Mouse, trackpad e
+touch screen continuano a funzionare insieme al controller. I messaggi brevi
 ("Slot 2 salvato") compaiono in basso. Le lettere vengono da un font TrueType già presente nel sistema (Segoe UI su
 Windows, DejaVu/Noto/Liberation su Linux, Roboto su Android), rasterizzato dai contorni da `ui/font.cpp`: nessun font
 nel repository, nessuna libreria in più; senza font si usano maiuscole 5×7 interne. Volume e schermo intero restano
@@ -176,7 +192,9 @@ Prove (`aotvm`):
   aperti, porte e campioni avviati. `aotplay` accetta `AOTPLAY_EVENTS="2:k29,7:m:400:660,8:l:400:660,8.03:L:400:660,9:s,13:q"`
   (secondi:evento, in coordinate della finestra): gli eventi passano da SDL come quelli veri; con
   `SDL_VIDEODRIVER=dummy` gira senza finestra. Altri eventi: `v:N` / `c:N` salva / carica lo slot N, `p` salva
-  l'intera finestra (overlay compreso) in `aotplay-win-N.bmp`. Con una cartella di salvataggi nuova
+  l'intera finestra (overlay compreso) in `aotplay-win-N.bmp`; `jN` / `JN` premono / rilasciano il pulsante N di un
+  controller virtuale SDL (`SDL_GameControllerButton`: 0 A, 1 B, 4 Back, 6 Start, 10 RB, 12 croce giù…) e
+  `a:ASSE:VALORE` ne muove le levette, così il controller si prova senza averne uno (con `SteamDeck=1` come sulla Deck). Con una cartella di salvataggi nuova
   parte la scheda iniziale: `1:k28` (Invio) la chiude. Con l'audio: musica del filmato iniziale, ambiente dell'ufficio con dissolvenza
   in entrata, dialogo con Kendal con le battute parlate e il testo che avanza alla fine di ciascuna.
 

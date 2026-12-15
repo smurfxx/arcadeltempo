@@ -1,0 +1,44 @@
+ARK OF TIME su Steam Deck e Linux
+================================
+
+Porting amatoriale e non ufficiale: esegue il gioco originale (Trecision, 1997), che non è
+incluso. Serve la propria copia del CD.
+
+1. INSTALLAZIONE
+   - In modalità Desktop, scompatta ArkOfTime-linux-x86_64.tar.gz, per esempio in ~/Games.
+   - Copia tutto il contenuto del CD (AOT.EX_, AOTS.TAF, i file .AN, .PCM, .DAT, ...)
+     nella cartella ArkOfTime/gioco. Maiuscole e minuscole non contano.
+     In alternativa: ~/Games/ArkOfTime, oppure la variabile AOT_GAME_DIR.
+
+2. IN STEAM
+   - Steam > Aggiungi un gioco > Aggiungi un gioco non di Steam > Sfoglia > ArkOfTime.sh.
+   - Torna in modalità Gioco e avvialo dalla libreria.
+   - Lingua dei testi: quella del sistema. Per sceglierla, nelle Proprietà del gioco,
+     Opzioni di avvio: --lang I (italiano), E, F, G, S o J.
+
+3. COMANDI (layout del controller di Steam: "Gamepad")
+   Levette ............. muovono il puntatore
+   Croce direzionale ... puntatore lento (LT tenuto premuto: ancora più lento)
+   A ................... clic sinistro: cammina, scegli
+   B ................... clic destro: interagisci, parla
+   View (⧉) ............ Esc: salta il filmato, chiede se uscire
+   Y / X ............... sì / no alla domanda di uscita
+   LB .................. sottotitoli dei filmati
+   RB .................. salvataggio rapido
+   Menu (≡) ............ menu del player: salvataggi con anteprima, comandi, opzioni, esci
+   Funzionano anche il trackpad destro (come mouse, se il layout lo prevede) e il touch screen.
+
+4. SALVATAGGI E PROBLEMI
+   Salvataggi, impostazioni e registro (aotplay.log) sono in
+   ~/.local/share/Trecision/ArkOfTime/
+   Se il gioco non parte, guarda aotplay.log in quella cartella.
+
+Il materiale del gioco è protetto da copyright: non ridistribuire i file del CD.
+
+
+ARK OF TIME on Steam Deck and Linux (short)
+-------------------------------------------
+Unpack, copy the contents of your original CD into ArkOfTime/gioco (or ArkOfTime/game),
+add ArkOfTime.sh to Steam as a non-Steam game. Sticks: pointer; A: left click; B: right click;
+View: Esc; Y/X: yes/no; LB: subtitles; RB: quick save; Menu: player menu.
+Saves and log: ~/.local/share/Trecision/ArkOfTime/

@@ -31,6 +31,8 @@ struct MenuHost {
     std::function<void()> toggleFullscreen;
     std::function<int()> volume;  // 0..100
     std::function<void(int)> setVolume;
+    std::function<bool()> gamepad;  // a controller is connected: show its buttons
+    bool handheld = false;          // Steam Deck: its buttons are called Menu and View
     std::function<bool()> welcomeAtStart;
     std::function<void(bool)> setWelcomeAtStart;
 };
@@ -65,6 +67,11 @@ private:
     };
 
     const char* tr(const char* it, const char* en) const { return host_.italian ? it : en; }
+    // the controller's start / back buttons, as the Steam Deck or an ordinary pad calls them
+    const char* padStart() const { return host_.handheld ? "Menu" : "Start"; }
+    const char* padBack() const { return host_.handheld ? "View" : "Back"; }
+    // the key that opens this menu: the controller's when one is connected
+    const char* menuKeyName() const { return host_.gamepad && host_.gamepad() ? padStart() : "F12"; }
     int px(float v) const { return int(v * u_ + 0.5f); }
 
     // widgets
