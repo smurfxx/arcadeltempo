@@ -8,6 +8,11 @@ Full instructions: https://github.com/smurfxx/arcadeltempo
 
 
 1. THE GAME FILES
+   You need the COMPLETE DOS VERSION of the CD (tested with AOT.EX_ version 1.00M): all
+   79 files, with the speech (DIALOGUE.DAT, SENTENCE.DAT) and the movies (.AN, .PCM).
+   "Ripped" or cut-down versions, without movies or speech, recompressed or renamed, are not
+   supported.
+
    Copy all the contents of the original CD (AOT.EX_, AOTS.TAF, AOT0.TAF, ... DIALOGUE.DAT,
    the .AN and .PCM files: about 520 MB) into the folder "gioco" you find here ("gioco" is
    Italian for "game"; a folder named "game" works as well).

@@ -43,9 +43,23 @@ gioco.
 
 ### Che cosa serve
 
-- Il **CD originale** di Ark of Time, oppure una sua immagine (ISO, NRG, BIN/CUE…) fatta dal tuo CD.
+- Il **CD originale della versione DOS** di Ark of Time, **completo**, oppure una sua immagine (ISO, NRG,
+  BIN/CUE…) fatta dal tuo CD. Vedi sotto quale versione serve.
 - Windows 10 o 11 (64 bit), oppure Linux a 64 bit, oppure una Steam Deck.
 - Circa 520 MB di spazio per i file del CD.
+
+#### Quale versione del gioco serve
+
+arcadeltempo funziona con la **versione DOS completa** del CD, quella che si installava e si giocava da
+MS-DOS: è stato provato con `AOT.EX_` **versione 1.00M**. Il player esegue il codice del gioco e ne sostituisce
+alcune funzioni a indirizzi precisi, quindi altre versioni dell'eseguibile potrebbero non funzionare.
+
+- **Serve il CD intero, così com'è**: circa 79 file e 513 MB, con `AOT.EX_`, gli archivi `AOT*.TAF`,
+  `AOTS.TAF`, `SMP.TAF`, il parlato `DIALOGUE.DAT` e `SENTENCE.DAT` (circa 240 MB insieme) e i filmati `.AN` con il loro audio `.PCM`.
+- **Le versioni "rippate" o ridotte non sono supportate**: quelle distribuite senza filmati o senza parlato,
+  ricompresse o con file rinominati non funzionano, o si interrompono durante il gioco.
+- Per controllare la versione: all'avvio le prime righe di `aotplay.log` (vedi [Salvataggi](#salvataggi-impostazioni-e-lingua))
+  dice `ARK OF TIME - Version 1.00M`.
 
 ### 1. Preparare i file del gioco
 
@@ -172,6 +186,9 @@ accanto al programma.
 - **Linux: "version GLIBC_2.xx not found"**: la distribuzione è troppo vecchia; compila dal sorgente.
 - **Nessun suono su Linux**: serve PulseAudio, PipeWire o ALSA funzionanti; `--nosound` per provare senza.
 - **Steam Deck: i pulsanti non fanno niente**: layout del controller *Gamepad* (vedi sopra).
+- **Il gioco si interrompe in un punto preciso, per esempio all'inizio di un filmato o di un dialogo**: di
+  solito manca un file. Controlla di avere il CD completo (vedi [Quale versione del gioco serve](#quale-versione-del-gioco-serve)),
+  non una versione "rippata".
 - **Uno stato non si carica**: è stato salvato con un altro `AOT.EX_` (un'altra edizione del CD) o con
   una diversa scelta dell'audio (`--nosound`).
 
@@ -256,9 +273,24 @@ It is a free, unofficial fan project, not affiliated with or endorsed by the rig
 
 ### What you need
 
-- The **original CD** of Ark of Time, or an image of it (ISO, NRG, BIN/CUE…) made from your CD.
+- The **original CD of the DOS version** of Ark of Time, **complete**, or an image of it (ISO, NRG,
+  BIN/CUE…) made from your CD. See below which version is needed.
 - Windows 10 or 11 (64-bit), or 64-bit Linux, or a Steam Deck.
 - About 520 MB of space for the CD files.
+
+#### Which version of the game is needed
+
+arcadeltempo works with the **complete DOS version** of the CD, the one that was installed and played from
+MS-DOS: it has been tested with `AOT.EX_` **version 1.00M**. The player runs the game's code and replaces some
+of its functions at precise addresses, so other versions of the executable may not work.
+
+- **The whole CD is needed, as it is**: about 79 files and 513 MB, with `AOT.EX_`, the `AOT*.TAF`,
+  `AOTS.TAF` and `SMP.TAF` archives, the speech `DIALOGUE.DAT` and `SENTENCE.DAT` (about 240 MB together) and the `.AN` movies with their
+  `.PCM` sound.
+- **"Ripped" or cut-down versions are not supported**: those passed around without movies or speech,
+  recompressed or with renamed files do not work, or stop during the game.
+- To check the version: at the start the first lines of `aotplay.log` (see [Saves](#saves-settings-and-language))
+  says `ARK OF TIME - Version 1.00M`.
 
 ### 1. Getting the game files ready
 
@@ -383,6 +415,9 @@ next to the program.
 - **Linux: "version GLIBC_2.xx not found"**: the distribution is too old; build from source.
 - **No sound on Linux**: PulseAudio, PipeWire or ALSA must work; `--nosound` to try without.
 - **Steam Deck: the buttons do nothing**: *Gamepad* controller layout (see above).
+- **The game stops at a precise point, for example at the start of a movie or a dialogue**: usually a file is
+  missing. Check that you have the complete CD (see [Which version of the game is needed](#which-version-of-the-game-is-needed)),
+  not a "ripped" version.
 - **A state does not load**: it was saved with another `AOT.EX_` (another edition of the CD) or with a
   different sound choice (`--nosound`).
 

@@ -8,6 +8,10 @@ Istruzioni complete: https://github.com/smurfxx/arcadeltempo
 
 
 1. I FILE DEL GIOCO
+   Serve la VERSIONE DOS COMPLETA del CD (provata con AOT.EX_ versione 1.00M): tutti i
+   79 file, con il parlato (DIALOGUE.DAT, SENTENCE.DAT) e i filmati (.AN, .PCM). Le versioni
+   "rippate" o ridotte, senza filmati o parlato, ricompresse o rinominate, non sono supportate.
+
    Copia tutto il contenuto del CD originale (AOT.EX_, AOTS.TAF, AOT0.TAF, ... DIALOGUE.DAT,
    i file .AN e .PCM: circa 520 MB) nella cartella "gioco" che trovi qui.
    Maiuscole e minuscole non contano. I file devono stare direttamente in "gioco".
