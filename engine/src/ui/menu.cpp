@@ -689,6 +689,13 @@ void Menu::pageInfo(const SDL_Rect& r) {
                       "audio, mouse and keyboard are rebuilt for today's systems with SDL2."),
                    11.5f, kText) +
          px(14);
+    text(x, y, tr("SOFTWARE LIBERO", "FREE SOFTWARE"), 10, kAccent, true);
+    y += lineH(10) + px(2);
+    y += paragraph(x, y, w,
+                   tr("arcadeltempo è distribuito con licenza GPL-3.0: github.com/smurfxx/arcadeltempo",
+                      "arcadeltempo is released under the GPL-3.0 licence: github.com/smurfxx/arcadeltempo"),
+                   11.5f, kText) +
+         px(14);
     text(x, y, tr("SALVATAGGI", "SAVES"), 10, kAccent, true);
     y += lineH(10) + px(2);
     paragraph(x, y, w, host_.saveFolder, 10.5f, kMuted);

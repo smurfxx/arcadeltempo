@@ -63,6 +63,12 @@ foreach(t aot aotvm aotplay)
   endif()
 endforeach()
 
+# Windows: a graphical program, without a console window next to it (its messages go to
+# aotplay.log in the save folder)
+if(WIN32)
+  set_target_properties(aotplay PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()
+
 # portable Linux build (Steam Deck package): libstdc++ and libgcc inside the binary, so it does not
 # depend on the compiler of the machine it was built on; only glibc and SDL2 come from the system
 option(AOT_PORTABLE "Link libstdc++/libgcc statically (Linux packages)" OFF)

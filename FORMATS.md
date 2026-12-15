@@ -10,6 +10,20 @@ Tutti i valori sono little endian.
 | 🟡 parziale | animazioni delle stanze (5 stanze su 66 non tornano), dialoghi `IDxx` (stringhe sì, struttura no), tabelle di `DATA` diverse da stanze/oggetti/animazioni, dati 3D delle stanze (camera, luci, pannelli, palette e pose sì; vertici extra delle pose con oggetto e collegamento pose → azioni no), texture di `PALOMB` |
 | ❌ da fare | `INST3D` (installatore), font, icone, cursore |
 
+Il codice Python che legge questi formati (`extract.py` e il pacchetto `aot/`):
+
+| File | Contenuto |
+|---|---|
+| `aot/taf.py` | lettura degli archivi `.TAF` |
+| `aot/fastfood.py` | decompressore FA57F00D |
+| `aot/gfx.py` | immagini RGB555 e sprite mascherati |
+| `aot/db.py` | database `DATAx` e testi `SENTSx` |
+| `aot/audio.py` | banche del parlato `ARK1` e scrittura WAV |
+| `aot/movie.py` | filmati `.AN`/`.PCM` |
+| `aot/model3d.py` | modelli 3D, UV, dati 3D delle stanze |
+| `extract.py` | riga di comando: `python3 extract.py CARTELLA_GIOCO USCITA [--only parti] [--lang lettere]` |
+| `cdimage.py` | file di un'immagine del CD (ISO 9660 in ISO, NRG, BIN/CUE, MDF), solo libreria standard |
+
 ## Eseguibile
 
 - `AOT.EX_` = `AOT.EXE`: formato LE con DOS/4GW, compilato con Watcom C/C++32 (1995). Nessun simbolo di debug.

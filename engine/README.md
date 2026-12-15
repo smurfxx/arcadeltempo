@@ -6,47 +6,60 @@ pavimento e ostacoli. La logica di gioco (script, inventario, dialoghi) non c'è
 
 ## Compilazione
 
+Istruzioni per gli utenti, in italiano e in inglese: [README](../README.md). Qui i dettagli per lo sviluppo.
+
 Serve un compilatore C++17, CMake ≥ 3.16 e SDL2.
 
-**Windows (MinGW)**: scarica `SDL2-devel-2.32.x-mingw.zip` dalle release di SDL e scompattalo, poi:
+**Linux** (Debian/Ubuntu: `sudo apt install build-essential cmake libsdl2-dev`):
 
 ```
-cmake -S engine -B build -G Ninja -DCMAKE_PREFIX_PATH=<SDL2>/x86_64-w64-mingw32
-cmake --build build
-```
-
-`SDL2.dll` viene copiata accanto a `aot.exe`.
-
-**Debian/Ubuntu** (non ancora provato su una macchina Linux vera):
-
-```
-sudo apt install build-essential cmake libsdl2-dev git
-git clone https://github.com/smurfxx/arcadeltempo.git
-cd arcadeltempo
 cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-```
-
-Servono i file del CD originale in una cartella: copiati (`cp -r /media/cdrom/. ~/giochi/ArkOfTime`) o il CD montato
-direttamente. Maiuscole e minuscole nei nomi non contano (`aot.ex_` va bene come `AOT.EX_`). Poi:
-
-```
 ./build/aotplay ~/giochi/ArkOfTime
 ```
 
-I salvataggi e `AOT.INI` vanno in `~/.local/share/Trecision/ArkOfTime/`. La lingua dei testi viene dalle
-impostazioni locali (`LANG=it_IT.UTF-8` → italiano), oppure `--lang I`. Per una prova senza finestra:
+**Windows**: MSYS2, shell *MINGW64*, con `mingw-w64-x86_64-{gcc,cmake,ninja,SDL2}`:
+
+```
+cmake -S engine -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+Con MinGW gli eseguibili sono statici (dipendono solo da `SDL2.dll`); `aotplay.exe` è un programma grafico
+(`WIN32_EXECUTABLE`), senza console: i messaggi vanno in `aotplay.log` nella cartella dei salvataggi.
+Con le SDL ufficiali (`SDL2-devel-2.32.x-mingw.zip`) basta aggiungere `-DCMAKE_PREFIX_PATH=<SDL2>/x86_64-w64-mingw32`.
+
+Servono i file del CD originale in una cartella: copiati, il CD montato o estratti da un'immagine con
+`cdimage.py` (ISO, NRG, BIN/CUE, MDF; nomi Joliet). Maiuscole e minuscole nei nomi non contano (`aot.ex_` va
+bene come `AOT.EX_`). Senza cartella sulla riga di comando `aotplay` cerca il gioco nella cartella corrente e
+in `gioco` o `game` accanto all'eseguibile (`SDL_GetBasePath`); se non c'è lo dice in una finestra
+(`SDL_ShowSimpleMessageBox`), perché chi lo apre con un doppio clic non vede il terminale.
+
+I salvataggi, `AOT.INI` e `aotplay.cfg` vanno in `SDL_GetPrefPath("arcadeltempo", "ArkOfTime")`:
+`~/.local/share/arcadeltempo/ArkOfTime/` su Linux, `%APPDATA%\arcadeltempo\ArkOfTime` su Windows. Nelle versioni
+precedenti la cartella era `.../Trecision/ArkOfTime`: se la nuova è vuota, il contenuto della vecchia viene spostato.
+La lingua dei testi viene dalle impostazioni locali (`LANG=it_IT.UTF-8` → italiano), oppure `--lang I`. Per una
+prova senza finestra:
 `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ./build/aotplay ~/giochi/ArkOfTime --seconds 60 --screenshot prova.bmp`.
 Con SDL più vecchie della 2.0.20 il CMake crea da sé il target `SDL2::SDL2`.
 
-**Steam Deck / pacchetto Linux**: `engine/steamdeck/package.sh` crea `dist/ArkOfTime-linux-x86_64.tar.gz` con
-`aotplay` (libstdc++ statica, `-DAOT_PORTABLE=ON`), il launcher `ArkOfTime.sh` da aggiungere a Steam come gioco
-non di Steam e le istruzioni (`LEGGIMI.txt`). Con `--runtime` compila dentro l'SDK del Steam Runtime 3 "sniper"
-(Docker o Podman), con glibc vecchia e SDL2 incluso: è il pacchetto da distribuire. Lo stesso fa il workflow
-`.github/workflows/steamdeck.yml` su GitHub. Il launcher cerca i file del CD in `ArkOfTime/gioco`, `~/Games/ArkOfTime`,
-`$AOT_GAME_DIR` o su un CD/scheda SD montati, e scrive il registro in `~/.local/share/Trecision/ArkOfTime/aotplay.log`.
-Sulla Deck (`SteamDeck=1`, o nella modalità Gioco di Steam) il gioco parte sempre a tutto schermo; quando l'immagine
-non è un multiplo intero (640×480 su 1280×800) viene scalata in modo morbido.
+**Pacchetti** (`engine/package/`, con `LICENSE.txt`, `LEGGIMI.txt`, `README.txt`, `cdimage.py` e una cartella
+`gioco` vuota):
+
+- `package-linux.sh` crea `dist/ArkOfTime-linux-x86_64.tar.gz` con `aotplay` (libstdc++ statica,
+  `-DAOT_PORTABLE=ON`, RUNPATH `$ORIGIN/lib`) e il launcher `ArkOfTime.sh` da aggiungere a Steam come gioco non
+  di Steam. Con `--runtime` compila dentro l'SDK del Steam Runtime 3 "sniper" (Docker o Podman): glibc 2.29 e la
+  SDL2 del runtime inclusa, che è sdl2-compat e quindi porta con sé anche `libSDL3.so.0` (il launcher mette
+  `lib/` in `LD_LIBRARY_PATH`, perché SDL3 viene caricata con `dlopen`). Il launcher cerca i file del CD in
+  `ArkOfTime/gioco`, `ArkOfTime/game`, `~/Games/ArkOfTime`, `$AOT_GAME_DIR` o su un CD/scheda SD montati, e
+  scrive il registro in `~/.local/share/arcadeltempo/ArkOfTime/aotplay.log`.
+- `package-windows.sh` (MSYS2 MINGW64) crea `dist/ArkOfTime-windows-x86_64.zip` con `aotplay.exe`, `SDL2.dll` e
+  le altre DLL di MSYS2 che servono.
+- Il workflow `.github/workflows/build.yml` fa entrambi a ogni push (Linux nel container del runtime, Windows su
+  `windows-latest` con MSYS2) e li allega alla run; con un tag `v*` li pubblica come Release.
+
+Sulla Deck (`SteamDeck=1`, o nella modalità Gioco di Steam) il gioco parte sempre a tutto schermo; quando
+l'immagine non è un multiplo intero (640×480 su 1280×800) viene scalata in modo morbido.
 
 Android è previsto: i file vengono letti con `SDL_RWops`, che su Android funziona anche con gli asset.
 
@@ -62,7 +75,7 @@ aotplay [CARTELLA_DEL_GIOCO] [--save CARTELLA] [--scale N] [--fullscreen] [--lan
 Avvia `AOT.EX_` della copia del gioco nell'interprete x86, con DOS, DOS/4GW, BIOS, VESA, mouse, tastiera, timer
 e audio Miles emulati in C++ (vedi sotto). Si gioca con mouse e tastiera come in DOS; Esc chiede se uscire.
 I file che il gioco crea (salvataggi, `AOT.INI`) vanno nella cartella delle preferenze dell'utente
-(`%APPDATA%\Trecision\ArkOfTime` su Windows) o in quella indicata con `--save`: la cartella del gioco viene solo letta.
+(`%APPDATA%\arcadeltempo\ArkOfTime` su Windows) o in quella indicata con `--save`: la cartella del gioco viene solo letta.
 `--seconds` esegue S secondi di gioco senza finestra e salva l'ultima schermata (per i test).
 Confronto con l'originale in DOSBox 0.74-3 (installato da `INSTALL.EXE`, Sound Blaster 16): stesso filmato,
 sottotitoli spenti con l'audio e accesi da F1, stesso dialogo iniziale con Kendal dopo Esc; il puntatore si usa solo

@@ -1,0 +1,64 @@
+# Packages for Linux / Steam Deck and Windows, attached to every run as artifacts.
+# A tag such as v0.1 also publishes them as a GitHub release:
+#   git tag v0.1 && git push origin v0.1
+name: Build
+
+on:
+  push:
+    branches: [main, steam-deck]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    # Steam Runtime 3 "sniper" SDK: old glibc and an SDL2 built to run anywhere
+    runs-on: ubuntu-latest
+    container: registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and package
+        run: sh engine/package/package-linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArkOfTime-linux-x86_64
+          path: dist/ArkOfTime-linux-x86_64.tar.gz
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: >-
+            mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-SDL2 zip
+      - name: Build and package
+        run: sh engine/package/package-windows.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArkOfTime-windows-x86_64
+          path: dist/ArkOfTime-windows-x86_64.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "Ark of Time $GITHUB_REF_NAME" --generate-notes \
+            --notes "Serve la propria copia originale del CD di Ark of Time (1997): vedi il README. / Requires your own original Ark of Time (1997) CD: see the README."

@@ -6,7 +6,7 @@
 # The game files (the contents of the original CD) are looked for in, in this order:
 #   $AOT_GAME_DIR, <this folder>/gioco, <this folder>/game, ~/Games/ArkOfTime, ~/giochi/ArkOfTime,
 #   a mounted CD or SD card under /run/media.
-# What the player prints goes to ~/.local/share/Trecision/ArkOfTime/aotplay.log.
+# What the player prints goes to ~/.local/share/arcadeltempo/ArkOfTime/aotplay.log.
 
 here="$(cd "$(dirname "$0")" && pwd)"
 
@@ -46,7 +46,7 @@ $here/game" ;;
     exit 1
 fi
 
-logdir="${XDG_DATA_HOME:-$HOME/.local/share}/Trecision/ArkOfTime"
+logdir="${XDG_DATA_HOME:-$HOME/.local/share}/arcadeltempo/ArkOfTime"
 mkdir -p "$logdir"
 # the bundled SDL2 (lib/) is found through the binary's RPATH; SDL3, which sdl2-compat loads
 # at run time, only through the library path

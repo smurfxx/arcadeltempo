@@ -5,6 +5,8 @@
 //   aotplay [GAME_DIR] [--save DIR] [--scale N] [--fullscreen] [--lang E|I|F|G|S|J] [--subtitles on|off] [--nosound]
 //           [--seconds S --screenshot FILE.bmp]
 //
+// Without GAME_DIR the game is looked for in the current folder and in "gioco" or "game" next to
+// the program; when it is not there a window says what to do.
 // --lang picks the language of the texts (default: the system's, if the game has it);
 // the speech is the one on the CD. Movie subtitles start on when the texts are not in English
 // (the language of the speech), --subtitles overrides; F1 toggles them during a movie. F11 or Alt+Enter switch between window and full screen.
@@ -137,6 +139,60 @@ void saveBmp(const std::string& path, const uint16_t* px, int w, int h) {
     if (!s) return;
     SDL_SaveBMP(s, path.c_str());
     SDL_FreeSurface(s);
+}
+
+bool hasGame(const std::string& dir) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(findFileNoCase(dir, "AOT.EX_"), ec);
+}
+
+// Without GAME_DIR: the current folder, then "gioco" or "game" next to the program or in the
+// current folder, then the program's own folder. Empty when none has the game.
+std::string findGameDir() {
+    std::vector<std::string> dirs{"."};
+    std::string base;
+    if (char* b = SDL_GetBasePath()) {
+        base = b;
+        SDL_free(b);
+    }
+    for (const char* sub : {"gioco", "game"}) {
+        if (!base.empty()) dirs.push_back((std::filesystem::path(base) / sub).string());
+        dirs.push_back(sub);
+    }
+    if (!base.empty()) dirs.push_back(base);
+    for (const std::string& d : dirs)
+        if (hasGame(d)) return d;
+    return {};
+}
+
+// The folder for saves and settings. In earlier versions it was ".../Trecision/ArkOfTime": saves
+// found there are moved to the new one the first time.
+std::string defaultSaveDir() {
+    namespace fs = std::filesystem;
+    char* pref = SDL_GetPrefPath("arcadeltempo", "ArkOfTime");
+    if (!pref) return "save";
+    const std::string dir = pref;
+    SDL_free(pref);
+    std::error_code ec;
+    const fs::path now = fs::path(dir).parent_path();  // the trailing separator makes an empty last part
+    const fs::path old = now.parent_path().parent_path() / "Trecision" / "ArkOfTime";
+    if (fs::is_directory(old, ec) && fs::is_empty(now, ec)) {
+        bool all = true;
+        for (const auto& e : fs::directory_iterator(old, ec)) {
+            std::error_code mv;
+            fs::rename(e.path(), now / e.path().filename(), mv);
+            if (mv) {  // another drive: copy instead
+                fs::copy(e.path(), now / e.path().filename(), fs::copy_options::recursive, mv);
+                if (mv) all = false;
+            }
+        }
+        std::printf("salvataggi spostati da %s a %s\n", old.string().c_str(), now.string().c_str());
+        if (all) {
+            fs::remove_all(old, ec);
+            fs::remove(old.parent_path(), ec);  // only if empty
+        }
+    }
+    return dir;
 }
 
 // ---------------------------------------------------------------- player settings
@@ -299,7 +355,7 @@ struct Game {
 }  // namespace
 
 int main(int argc, char** argv) {
-    std::string root = ".", saveDir, shot;
+    std::string root, saveDir, shot;
     int scale = 0;  // 0: as large as fits
     bool fullscreen = false;
     double seconds = 0;
@@ -318,15 +374,37 @@ int main(int argc, char** argv) {
         else if (a == "--subtitles" && i + 1 < argc) subtitles = std::string(argv[++i]) == "on" ? 1 : 0;
         else root = a;
     }
-    if (saveDir.empty()) {
-        char* pref = SDL_GetPrefPath("Trecision", "ArkOfTime");
-        saveDir = pref ? pref : "save";
-        SDL_free(pref);
+    if (saveDir.empty()) saveDir = defaultSaveDir();
+#ifdef _WIN32
+    if (seconds <= 0) {  // no console on Windows: the messages go to <save folder>/aotplay.log
+        std::error_code ec;
+        std::filesystem::create_directories(saveDir, ec);
+        const std::string log = (std::filesystem::path(saveDir) / "aotplay.log").string();
+        if (std::freopen(log.c_str(), "w", stdout)) std::setvbuf(stdout, nullptr, _IOLBF, 1024);
+        std::freopen(log.c_str(), "a", stderr);
     }
+#endif
 
     Game game;
     if (!language) language = systemLanguage();
     if (subtitles < 0) subtitles = std::toupper(uint8_t(language)) != 'E';
+    const bool askedDir = !root.empty();
+    if (root.empty()) root = findGameDir();
+    if (root.empty() || !hasGame(root)) {
+        // nobody sees the terminal when the program is opened with a double click: say it in a window
+        const bool itMsg = std::toupper(uint8_t(language)) == 'I';
+        const std::string where = askedDir ? " in " + root : std::string();
+        const std::string msg =
+            itMsg ? "File di Ark of Time non trovati" + where +
+                        ".\n\nCopia tutto il contenuto del CD originale (AOT.EX_, AOTS.TAF, ...) nella cartella "
+                        "\"gioco\" accanto ad aotplay, oppure indica la cartella del gioco: aotplay CARTELLA."
+                  : "Ark of Time game files not found" + where +
+                        ".\n\nCopy all the contents of the original CD (AOT.EX_, AOTS.TAF, ...) into the folder "
+                        "\"game\" next to aotplay, or give the game folder: aotplay FOLDER.";
+        std::fprintf(stderr, "%s\n", msg.c_str());
+        if (seconds <= 0) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ark of Time", msg.c_str(), nullptr);
+        return 1;
+    }
     if (!game.start(root, saveDir, sound, language, subtitles != 0)) return 1;
 
     if (seconds > 0) {  // headless test run

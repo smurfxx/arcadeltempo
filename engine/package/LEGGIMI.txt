@@ -1,0 +1,63 @@
+ARK OF TIME - arcadeltempo
+==========================
+
+Porting amatoriale e non ufficiale di Ark of Time (Trecision, 1997) per Windows, Linux e
+Steam Deck. Esegue il gioco originale, che NON è incluso: serve la propria copia del CD.
+Istruzioni complete: https://github.com/smurfxx/arcadeltempo
+(English: README.txt)
+
+
+1. I FILE DEL GIOCO
+   Copia tutto il contenuto del CD originale (AOT.EX_, AOTS.TAF, AOT0.TAF, ... DIALOGUE.DAT,
+   i file .AN e .PCM: circa 520 MB) nella cartella "gioco" che trovi qui.
+   Maiuscole e minuscole non contano. I file devono stare direttamente in "gioco".
+
+   Da un'immagine del CD (ISO, NRG, BIN/CUE, MDF, IMG) con Python 3:
+       python3 cdimage.py Ark_of_time.nrg gioco          (Linux, Steam Deck)
+       py cdimage.py Ark_of_time.nrg gioco               (Windows)
+
+
+2. AVVIO
+   Windows ..... doppio clic su aotplay.exe
+                 ("Windows ha protetto il PC": Ulteriori informazioni > Esegui comunque)
+   Linux ....... ArkOfTime.sh
+   Steam Deck .. in modalità Desktop: Steam > Aggiungi un gioco > Aggiungi un gioco non di Steam
+                 > Sfoglia > ArkOfTime.sh (filtro: Tutti i file). Poi in modalità Gioco lo trovi
+                 nella libreria, sotto "Non di Steam". Se i pulsanti non rispondono, scegli il
+                 layout del controller "Gamepad".
+
+   Opzioni (in un collegamento su Windows, o nelle Opzioni di avvio di Steam):
+       --lang I       testi in italiano (E inglese, F francese, G tedesco, S spagnolo, J giapponese)
+       --fullscreen   a tutto schermo            --nosound   senza audio
+   Senza --lang si usa la lingua del sistema.
+
+
+3. COMANDI
+   Tastiera e mouse          Controller             Azione
+   Mouse                     Levette (croce: piano) muove il puntatore
+   Clic sinistro             A                      cammina, scegli
+   Clic destro               B                      interagisci, parla
+   Esc                       View / Back            salta il filmato, chiede se uscire
+   Y / N                     Y / X                  sì / no alla domanda di uscita
+   F1                        LB                     sottotitoli dei filmati
+   F12                       Menu / Start           menu: salvataggi, comandi, opzioni, esci
+   Ctrl+S / Ctrl+L           RB (salva)             salva / carica nello slot rapido
+   F11, Alt+Invio            -                      finestra o schermo intero
+   LT tenuto premuto rallenta il puntatore. Il trackpad e il touch screen della Steam Deck
+   funzionano come mouse.
+
+
+4. SALVATAGGI E PROBLEMI
+   Salvataggi, impostazioni e registro (aotplay.log) sono in:
+       Windows ............. %APPDATA%\arcadeltempo\ArkOfTime
+       Linux, Steam Deck ... ~/.local/share/arcadeltempo/ArkOfTime
+   Se il gioco non parte, guarda aotplay.log e segnala il problema su
+   https://github.com/smurfxx/arcadeltempo/issues allegando quel file.
+
+
+5. LICENZA E NOTE LEGALI
+   arcadeltempo è software libero, con licenza GNU GPL versione 3 (LICENSE.txt); il codice
+   sorgente è su https://github.com/smurfxx/arcadeltempo. È fornito così com'è, senza garanzie.
+   Progetto amatoriale, gratuito e non ufficiale, non affiliato né approvato dai titolari dei
+   diritti di Ark of Time, che appartiene ai rispettivi proprietari. Non contiene alcun file del
+   gioco: non condividere i file del CD.
