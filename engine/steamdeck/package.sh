@@ -44,6 +44,14 @@ sdl="$(ldd "$build/aotplay" | awk '/libSDL2-2\.0\.so\.0/ {print $3}')"
 if grep -qi steamrt /etc/os-release 2>/dev/null && [ -n "$sdl" ] && [ -f "$sdl" ]; then
     cp -L "$sdl" "$stage/lib/libSDL2-2.0.so.0"
     echo "SDL2 incluso: $sdl"
+    # recent runtimes ship sdl2-compat, which loads SDL3 at run time: SDL3 goes in too
+    if grep -q 'libSDL3\.so\.0' "$sdl"; then
+        sdl3="$(ldconfig -p | awk '/libSDL3\.so\.0 .*x86-64/ {print $NF; exit}')"
+        [ -n "$sdl3" ] || sdl3="$(dirname "$sdl")/libSDL3.so.0"
+        [ -f "$sdl3" ] || { echo "sdl2-compat senza libSDL3.so.0: impossibile includerla" >&2; exit 1; }
+        cp -L "$sdl3" "$stage/lib/libSDL3.so.0"
+        echo "SDL3 incluso (per sdl2-compat): $sdl3"
+    fi
 else
     rmdir "$stage/lib"
     echo "SDL2 non incluso: si usa quella del sistema (SteamOS la ha)"

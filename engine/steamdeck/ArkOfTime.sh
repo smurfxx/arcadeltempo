@@ -48,5 +48,9 @@ fi
 
 logdir="${XDG_DATA_HOME:-$HOME/.local/share}/Trecision/ArkOfTime"
 mkdir -p "$logdir"
-# the bundled SDL2 (lib/) is found through the binary's RPATH
+# the bundled SDL2 (lib/) is found through the binary's RPATH; SDL3, which sdl2-compat loads
+# at run time, only through the library path
+if [ -d "$here/lib" ]; then
+    export LD_LIBRARY_PATH="$here/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
 exec "$here/aotplay" "$game" "$@" >"$logdir/aotplay.log" 2>&1
