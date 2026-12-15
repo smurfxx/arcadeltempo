@@ -63,6 +63,22 @@ foreach(t aot aotvm aotplay)
   endif()
 endforeach()
 
+# Windows: a graphical program, without a console window next to it (its messages go to
+# aotplay.log in the save folder)
+if(WIN32)
+  set_target_properties(aotplay PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()
+
+# portable Linux build (Steam Deck package): libstdc++ and libgcc inside the binary, so it does not
+# depend on the compiler of the machine it was built on; only glibc and SDL2 come from the system
+option(AOT_PORTABLE "Link libstdc++/libgcc statically (Linux packages)" OFF)
+if(AOT_PORTABLE AND NOT WIN32)
+  foreach(t aot aotvm aotplay)
+    target_link_options(${t} PRIVATE -static-libgcc -static-libstdc++)
+    set_target_properties(${t} PROPERTIES BUILD_RPATH "$ORIGIN/lib" INSTALL_RPATH "$ORIGIN/lib")
+  endforeach()
+endif()
+
 if(WIN32)
   add_custom_command(TARGET aot POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:SDL2::SDL2> $<TARGET_FILE_DIR:aot>)

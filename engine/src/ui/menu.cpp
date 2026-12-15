@@ -343,7 +343,7 @@ int Menu::welcomeBody(int x, int y, int w) {
         const char* it;
         const char* en;
     };
-    const Row rows[] = {
+    const Row keyRows[] = {
         {"Mouse", "Muovi il puntatore", "Move the pointer"},
         {host_.italian ? "Clic sinistro" : "Left click", "Cammina, scegli", "Walk, choose"},
         {host_.italian ? "Clic destro" : "Right click", "Interagisci, parla", "Interact, talk"},
@@ -353,6 +353,17 @@ int Menu::welcomeBody(int x, int y, int w) {
         {"F12", "Menu e salvataggi", "Menu and saves"},
         {"Ctrl+S", "Salvataggio rapido", "Quick save"},
     };
+    const Row padRows[] = {
+        {host_.italian ? "Levette" : "Sticks", "Muovi il puntatore", "Move the pointer"},
+        {"A", "Cammina, scegli", "Walk, choose"},
+        {"B", "Interagisci, parla", "Interact, talk"},
+        {padBack(), "Salta il filmato", "Skip the movie"},
+        {"LB", "Sottotitoli", "Subtitles"},
+        {"LT", "Puntatore lento", "Slow pointer"},
+        {padStart(), "Menu e salvataggi", "Menu and saves"},
+        {"RB", "Salvataggio rapido", "Quick save"},
+    };
+    const Row* rows = host_.gamepad && host_.gamepad() ? padRows : keyRows;
     const int colW = (w - px(16)) / 2, keyW = px(92), rowH = px(26);
     for (int i = 0; i < 8; i++) {
         const int cx = x + (i % 2) * (colW + px(16)), cy = y + (i / 2) * rowH;
@@ -361,8 +372,13 @@ int Menu::welcomeBody(int x, int y, int w) {
     }
     y += 4 * rowH + px(2);
     y += paragraph(x, y, w,
-                   tr("Il puntatore compare dopo il filmato iniziale (Esc lo salta) e il primo dialogo.",
-                      "The pointer appears after the opening movie (Esc skips it) and the first dialogue."),
+                   rows == padRows
+                       ? (host_.italian ? std::string("Il puntatore compare dopo il filmato iniziale (") + padBack() +
+                                              " lo salta) e il primo dialogo."
+                                        : std::string("The pointer appears after the opening movie (") + padBack() +
+                                              " skips it) and the first dialogue.")
+                       : tr("Il puntatore compare dopo il filmato iniziale (Esc lo salta) e il primo dialogo.",
+                            "The pointer appears after the opening movie (Esc skips it) and the first dialogue."),
                    10.5f, kDim) +
          px(16);
 
@@ -395,7 +411,7 @@ int Menu::welcomeBody(int x, int y, int w) {
     if (pushButton(playR, play, 1)) {
         if (dontShowAgain_ && host_.setWelcomeAtStart) host_.setWelcomeAtStart(false);
         close();
-        toast(tr("F12: menu, salvataggi e comandi", "F12: menu, saves and controls"), 5000);
+        toast(std::string(menuKeyName()) + tr(": menu, salvataggi e comandi", ": menu, saves and controls"), 5000);
     }
     y += bh;
     return y - y0;
@@ -440,8 +456,8 @@ void Menu::drawPause(const SDL_Rect& area) {
         const SDL_Rect it{side.x + px(8), y, side.w - px(16), px(30)};
         const Hit h = button(it);
         const bool sel = i > 0 && page_ == i - 1;
+        if (h.hot || h.focus) round(it, px(8), kHover);  // also on the open page: the focus must show
         if (sel) round(it, px(8), alpha(kAccent, 0.16f));
-        else if (h.hot || h.focus) round(it, px(8), kHover);
         if (h.focus || sel) round({it.x + px(3), it.y + px(8), std::max(2, px(3)), it.h - px(16)}, px(2), kAccent);
         const SDL_Color c = sel ? kAccent : i == kPages ? kDanger : kText;
         text(it.x + px(14), it.y + (it.h - lineH(13)) / 2, labels[i], 13, c, sel);
@@ -456,7 +472,8 @@ void Menu::drawPause(const SDL_Rect& area) {
         y += px(32);
     }
     const int fy = side.y + side.h - px(14) - px(19);
-    const int kw = keys(x, fy, "F12");
+    const bool pad = host_.gamepad && host_.gamepad();
+    const int kw = keys(x, fy, pad ? "B" : "F12");
     text(x + kw + px(4), fy + (px(19) - lineH(10.5f)) / 2, tr("torna al gioco", "back to the game"), 10.5f, kDim);
 
     switch (page_) {
@@ -549,7 +566,8 @@ void Menu::pageControls(const SDL_Rect& r) {
     const int x = r.x + px(20), w = r.w - px(40);
     const bool it = host_.italian;
     int keyW = 0;
-    for (const char* k : {it ? "F11 / Alt+Invio" : "F11 / Alt+Enter", it ? "Clic sinistro" : "Left click", "Ctrl+1…9"})
+    for (const char* k : {it ? "F11 / Alt+Invio" : "F11 / Alt+Enter", it ? "Clic sinistro" : "Left click", "Ctrl+1…9",
+                          it ? "Croce direzionale" : "D-pad"})
         keyW = std::max(keyW, keysWidth(k) + px(16));
     int y = r.y + px(16);
     text(x, y, tr("Comandi", "Controls"), 20, kText, true);
@@ -569,6 +587,24 @@ void Menu::pageControls(const SDL_Rect& r) {
         }
         y += px(6);
     };
+    if (host_.gamepad && host_.gamepad()) {  // a controller: its buttons (keyboard and mouse work as well)
+        section(tr("CONTROLLER", "CONTROLLER"),
+                {{it ? "Levette" : "Sticks", "Muovi il puntatore: i nomi degli oggetti compaiono al passaggio",
+                  "Move the pointer: object names appear as you pass over them"},
+                 {it ? "Croce direzionale" : "D-pad", "Puntatore lento; LT tenuto premuto lo rallenta ancora",
+                  "Slow pointer; holding LT slows it down further"},
+                 {"A", "Cammina e scegli (clic sinistro)", "Walk and choose (left click)"},
+                 {"B", "Interagisci, per esempio parla con le persone (clic destro)",
+                  "Interact, for example talk to people (right click)"},
+                 {padBack(), "Salta il filmato; durante il gioco chiede se uscire",
+                  "Skip the movie; in the game asks to quit"},
+                 {"Y / X", "Sì / No alla domanda di uscita", "Yes / No to the quit question"},
+                 {"LB", "Sottotitoli durante i filmati", "Subtitles during the movies"},
+                 {"RB", "Salva nello slot rapido", "Save to the quick slot"},
+                 {padStart(), "Questo menu: il gioco resta in pausa; B lo chiude",
+                  "This menu: the game stays paused; B closes it"}});
+        return;
+    }
     section(tr("NEL GIOCO", "IN THE GAME"),
             {{"Mouse", "Muovi il puntatore: i nomi degli oggetti compaiono al passaggio",
               "Move the pointer: object names appear as you pass over them"},
@@ -651,6 +687,13 @@ void Menu::pageInfo(const SDL_Rect& r) {
                       "audio Miles, mouse e tastiera sono ricostruiti per i sistemi di oggi con SDL2.",
                       "The original logic runs on an x86 interpreter from your AOT.EX_; DOS, graphics, Miles "
                       "audio, mouse and keyboard are rebuilt for today's systems with SDL2."),
+                   11.5f, kText) +
+         px(14);
+    text(x, y, tr("SOFTWARE LIBERO", "FREE SOFTWARE"), 10, kAccent, true);
+    y += lineH(10) + px(2);
+    y += paragraph(x, y, w,
+                   tr("arcadeltempo è distribuito con licenza GPL-3.0: github.com/smurfxx/arcadeltempo",
+                      "arcadeltempo is released under the GPL-3.0 licence: github.com/smurfxx/arcadeltempo"),
                    11.5f, kText) +
          px(14);
     text(x, y, tr("SALVATAGGI", "SAVES"), 10, kAccent, true);

@@ -6,38 +6,60 @@ pavimento e ostacoli. La logica di gioco (script, inventario, dialoghi) non c'è
 
 ## Compilazione
 
+Istruzioni per gli utenti, in italiano e in inglese: [README](../README.md). Qui i dettagli per lo sviluppo.
+
 Serve un compilatore C++17, CMake ≥ 3.16 e SDL2.
 
-**Windows (MinGW)**: scarica `SDL2-devel-2.32.x-mingw.zip` dalle release di SDL e scompattalo, poi:
+**Linux** (Debian/Ubuntu: `sudo apt install build-essential cmake libsdl2-dev`):
 
 ```
-cmake -S engine -B build -G Ninja -DCMAKE_PREFIX_PATH=<SDL2>/x86_64-w64-mingw32
-cmake --build build
-```
-
-`SDL2.dll` viene copiata accanto a `aot.exe`.
-
-**Debian/Ubuntu** (non ancora provato su una macchina Linux vera):
-
-```
-sudo apt install build-essential cmake libsdl2-dev git
-git clone https://github.com/smurfxx/arcadeltempo.git
-cd arcadeltempo
 cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-```
-
-Servono i file del CD originale in una cartella: copiati (`cp -r /media/cdrom/. ~/giochi/ArkOfTime`) o il CD montato
-direttamente. Maiuscole e minuscole nei nomi non contano (`aot.ex_` va bene come `AOT.EX_`). Poi:
-
-```
 ./build/aotplay ~/giochi/ArkOfTime
 ```
 
-I salvataggi e `AOT.INI` vanno in `~/.local/share/Trecision/ArkOfTime/`. La lingua dei testi viene dalle
-impostazioni locali (`LANG=it_IT.UTF-8` → italiano), oppure `--lang I`. Per una prova senza finestra:
+**Windows**: MSYS2, shell *MINGW64*, con `mingw-w64-x86_64-{gcc,cmake,ninja,SDL2}`:
+
+```
+cmake -S engine -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+Con MinGW gli eseguibili sono statici (dipendono solo da `SDL2.dll`); `aotplay.exe` è un programma grafico
+(`WIN32_EXECUTABLE`), senza console: i messaggi vanno in `aotplay.log` nella cartella dei salvataggi.
+Con le SDL ufficiali (`SDL2-devel-2.32.x-mingw.zip`) basta aggiungere `-DCMAKE_PREFIX_PATH=<SDL2>/x86_64-w64-mingw32`.
+
+Servono i file del CD originale in una cartella: copiati, il CD montato o estratti da un'immagine con
+`cdimage.py` (ISO, NRG, BIN/CUE, MDF; nomi Joliet). Maiuscole e minuscole nei nomi non contano (`aot.ex_` va
+bene come `AOT.EX_`). Senza cartella sulla riga di comando `aotplay` cerca il gioco nella cartella corrente e
+in `gioco` o `game` accanto all'eseguibile (`SDL_GetBasePath`); se non c'è lo dice in una finestra
+(`SDL_ShowSimpleMessageBox`), perché chi lo apre con un doppio clic non vede il terminale.
+
+I salvataggi, `AOT.INI` e `aotplay.cfg` vanno in `SDL_GetPrefPath("arcadeltempo", "ArkOfTime")`:
+`~/.local/share/arcadeltempo/ArkOfTime/` su Linux, `%APPDATA%\arcadeltempo\ArkOfTime` su Windows. Nelle versioni
+precedenti la cartella era `.../Trecision/ArkOfTime`: se la nuova è vuota, il contenuto della vecchia viene spostato.
+La lingua dei testi viene dalle impostazioni locali (`LANG=it_IT.UTF-8` → italiano), oppure `--lang I`. Per una
+prova senza finestra:
 `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ./build/aotplay ~/giochi/ArkOfTime --seconds 60 --screenshot prova.bmp`.
 Con SDL più vecchie della 2.0.20 il CMake crea da sé il target `SDL2::SDL2`.
+
+**Pacchetti** (`engine/package/`, con `LICENSE.txt`, `LEGGIMI.txt`, `README.txt`, `cdimage.py` e una cartella
+`gioco` vuota):
+
+- `package-linux.sh` crea `dist/ArkOfTime-linux-x86_64.tar.gz` con `aotplay` (libstdc++ statica,
+  `-DAOT_PORTABLE=ON`, RUNPATH `$ORIGIN/lib`) e il launcher `ArkOfTime.sh` da aggiungere a Steam come gioco non
+  di Steam. Con `--runtime` compila dentro l'SDK del Steam Runtime 3 "sniper" (Docker o Podman): glibc 2.29 e la
+  SDL2 del runtime inclusa, che è sdl2-compat e quindi porta con sé anche `libSDL3.so.0` (il launcher mette
+  `lib/` in `LD_LIBRARY_PATH`, perché SDL3 viene caricata con `dlopen`). Il launcher cerca i file del CD in
+  `ArkOfTime/gioco`, `ArkOfTime/game`, `~/Games/ArkOfTime`, `$AOT_GAME_DIR` o su un CD/scheda SD montati, e
+  scrive il registro in `~/.local/share/arcadeltempo/ArkOfTime/aotplay.log`.
+- `package-windows.sh` (MSYS2 MINGW64) crea `dist/ArkOfTime-windows-x86_64.zip` con `aotplay.exe`, `SDL2.dll` e
+  le altre DLL di MSYS2 che servono.
+- Il workflow `.github/workflows/build.yml` fa entrambi a ogni push (Linux nel container del runtime, Windows su
+  `windows-latest` con MSYS2) e li allega alla run; con un tag `v*` li pubblica come Release.
+
+Sulla Deck (`SteamDeck=1`, o nella modalità Gioco di Steam) il gioco parte sempre a tutto schermo; quando
+l'immagine non è un multiplo intero (640×480 su 1280×800) viene scalata in modo morbido.
 
 Android è previsto: i file vengono letti con `SDL_RWops`, che su Android funziona anche con gli asset.
 
@@ -53,7 +75,7 @@ aotplay [CARTELLA_DEL_GIOCO] [--save CARTELLA] [--scale N] [--fullscreen] [--lan
 Avvia `AOT.EX_` della copia del gioco nell'interprete x86, con DOS, DOS/4GW, BIOS, VESA, mouse, tastiera, timer
 e audio Miles emulati in C++ (vedi sotto). Si gioca con mouse e tastiera come in DOS; Esc chiede se uscire.
 I file che il gioco crea (salvataggi, `AOT.INI`) vanno nella cartella delle preferenze dell'utente
-(`%APPDATA%\Trecision\ArkOfTime` su Windows) o in quella indicata con `--save`: la cartella del gioco viene solo letta.
+(`%APPDATA%\arcadeltempo\ArkOfTime` su Windows) o in quella indicata con `--save`: la cartella del gioco viene solo letta.
 `--seconds` esegue S secondi di gioco senza finestra e salva l'ultima schermata (per i test).
 Confronto con l'originale in DOSBox 0.74-3 (installato da `INSTALL.EXE`, Sound Blaster 16): stesso filmato,
 sottotitoli spenti con l'audio e accesi da F1, stesso dialogo iniziale con Kendal dopo Esc; il puntatore si usa solo
@@ -64,7 +86,14 @@ finestre di sistema. Al primo avvio una scheda mostra le avvertenze (porting ama
 originale) e i comandi, con "Non mostrare più all'avvio" (file `avvertenze-lette` nella cartella dei salvataggi).
 F12 apre il menu di pausa: Riprendi, Salva partita e Carica partita (9 slot con anteprima, data e ora; uno slot pieno
 si sovrascrive con un secondo clic), Comandi, Opzioni (schermo intero, volume, scheda iniziale), Informazioni, Esci.
-Il gioco resta fermo finché il menu è aperto; si usa con il mouse o con frecce, Invio ed Esc. I messaggi brevi
+Il gioco resta fermo finché il menu è aperto; si usa con il mouse, con frecce, Invio ed Esc o con un controller.
+
+**Controller** (`src/pad.h`, SDL GameController: Steam Deck, Xbox, PlayStation…): le levette muovono il puntatore
+del gioco (zona morta radiale e curva quadratica), la croce lo muove piano, LT tenuto premuto lo rallenta; A e B sono
+clic sinistro e destro, View/Back è Esc, Y e X sono i tasti Y e N (domanda di uscita), LB è F1 (sottotitoli), RB il
+salvataggio rapido, Start/Menu apre il menu del player. Nel menu: croce o levetta sinistra per spostarsi, A sceglie,
+B chiude. Con un controller collegato la scheda iniziale e la pagina Comandi mostrano i suoi tasti. Mouse, trackpad e
+touch screen continuano a funzionare insieme al controller. I messaggi brevi
 ("Slot 2 salvato") compaiono in basso. Le lettere vengono da un font TrueType già presente nel sistema (Segoe UI su
 Windows, DejaVu/Noto/Liberation su Linux, Roboto su Android), rasterizzato dai contorni da `ui/font.cpp`: nessun font
 nel repository, nessuna libreria in più; senza font si usano maiuscole 5×7 interne. Volume e schermo intero restano
@@ -176,7 +205,9 @@ Prove (`aotvm`):
   aperti, porte e campioni avviati. `aotplay` accetta `AOTPLAY_EVENTS="2:k29,7:m:400:660,8:l:400:660,8.03:L:400:660,9:s,13:q"`
   (secondi:evento, in coordinate della finestra): gli eventi passano da SDL come quelli veri; con
   `SDL_VIDEODRIVER=dummy` gira senza finestra. Altri eventi: `v:N` / `c:N` salva / carica lo slot N, `p` salva
-  l'intera finestra (overlay compreso) in `aotplay-win-N.bmp`. Con una cartella di salvataggi nuova
+  l'intera finestra (overlay compreso) in `aotplay-win-N.bmp`; `jN` / `JN` premono / rilasciano il pulsante N di un
+  controller virtuale SDL (`SDL_GameControllerButton`: 0 A, 1 B, 4 Back, 6 Start, 10 RB, 12 croce giù…) e
+  `a:ASSE:VALORE` ne muove le levette, così il controller si prova senza averne uno (con `SteamDeck=1` come sulla Deck). Con una cartella di salvataggi nuova
   parte la scheda iniziale: `1:k28` (Invio) la chiude. Con l'audio: musica del filmato iniziale, ambiente dell'ufficio con dissolvenza
   in entrata, dialogo con Kendal con le battute parlate e il testo che avanza alla fine di ciascuna.
 
