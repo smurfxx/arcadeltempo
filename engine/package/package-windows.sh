@@ -31,6 +31,8 @@ ls "$stage"/*.dll
 for f in LEGGIMI.txt README.txt; do sed 's/$/\r/' "engine/package/$f" > "$stage/$f"; done
 sed 's/$/\r/' LICENSE > "$stage/LICENSE.txt"
 cp cdimage.py "$stage/"
+# for RecompLauncher: next to the program, in every package
+cp recomplauncher.json "$stage/"
 
 rm -f "dist/$name-windows-x86_64.zip"
 (cd dist/windows && zip -r -q "../$name-windows-x86_64.zip" "$name")
