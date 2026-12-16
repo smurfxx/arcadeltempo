@@ -6,9 +6,22 @@
 # The game files (the contents of the original CD) are looked for in, in this order:
 #   $AOT_GAME_DIR, <this folder>/gioco, <this folder>/game, ~/Games/ArkOfTime, ~/giochi/ArkOfTime,
 #   a mounted CD or SD card under /run/media.
-# What the player prints goes to ~/.local/share/arcadeltempo/ArkOfTime/aotplay.log.
+# What the player prints goes to ~/.local/share/arcadeltempo/ArkOfTime/aotplay.log, or under
+# RecompLauncher to $RECOMPLAUNCHER_DATA/aotplay.log.
+# "ArkOfTime.sh --prepare ..." runs the setup step for launchers (see engine/src/prepare.h).
 
 here="$(cd "$(dirname "$0")" && pwd)"
+
+# the bundled SDL2 (lib/) is found through the binary's RPATH; SDL3, which sdl2-compat loads
+# at run time, only through the library path
+if [ -d "$here/lib" ]; then
+    export LD_LIBRARY_PATH="$here/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+
+# the setup step needs no game folder, and the launcher reads what it prints
+if [ "${1:-}" = "--prepare" ]; then
+    exec "$here/aotplay" "$@"
+fi
 
 has_game() {
     [ -d "$1" ] && [ -n "$(find "$1" -maxdepth 1 -iname 'aot.ex_' 2>/dev/null | head -n 1)" ]
@@ -46,11 +59,6 @@ $here/game" ;;
     exit 1
 fi
 
-logdir="${XDG_DATA_HOME:-$HOME/.local/share}/arcadeltempo/ArkOfTime"
+logdir="${RECOMPLAUNCHER_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/arcadeltempo/ArkOfTime}"
 mkdir -p "$logdir"
-# the bundled SDL2 (lib/) is found through the binary's RPATH; SDL3, which sdl2-compat loads
-# at run time, only through the library path
-if [ -d "$here/lib" ]; then
-    export LD_LIBRARY_PATH="$here/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-fi
 exec "$here/aotplay" "$game" "$@" >"$logdir/aotplay.log" 2>&1

@@ -34,6 +34,8 @@ mkdir -p "$stage/lib" "$stage/gioco"
 cp "$build/aotplay" "$stage/"
 strip "$stage/aotplay" 2>/dev/null || true
 cp engine/package/ArkOfTime.sh engine/package/LEGGIMI.txt engine/package/README.txt cdimage.py "$stage/"
+# for RecompLauncher: next to the program, in every package
+cp recomplauncher.json "$stage/"
 cp LICENSE "$stage/LICENSE.txt"
 chmod +x "$stage/aotplay" "$stage/ArkOfTime.sh"
 

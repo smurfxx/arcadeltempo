@@ -1,0 +1,96 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Ark of Time",
+  "repo": "smurfxx/arcadeltempo",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Ark of Time CD, complete DOS version: a disc image (.iso, .bin, .nrg, .mdf, .img) or a folder with all the CD's files",
+      "help": "Tested with AOT.EX_ version 1.00M. Ripped or cut-down versions, without the movies or the speech, don't work.",
+      "formats": [
+        { "type": "file", "extensions": ["iso", "bin", "cue", "nrg", "mdf", "img"] },
+        { "type": "folder" }
+      ],
+      "check": { "file": "AOT.EX_" }
+    }
+  ],
+  "start": {
+    "program": ["aotplay.exe", "ArkOfTime.sh"],
+    "args": ["{data}/game", "--save", "{data}"],
+    "env": { "AOT_GAME_DIR": "{data}/game" }
+  },
+  "prepare": {
+    "program": ["aotplay.exe", "ArkOfTime.sh"],
+    "args": ["--prepare", "--game={input:game}", "--out", "{data}/game"],
+    "label": "Copying the game files from your CD",
+    "done": ["{data}/game/arcadeltempo-copy.txt"],
+    "keeps_copy": true
+  },
+  "saves": ["{data}/stati", "{data}/*"],
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{data}/aotplay.cfg" }],
+      "new": { "volume": "100", "fullscreen": "0" }
+    }
+  ],
+  "settings": [
+    {
+      "id": "lang", "label": "Language", "in": "args",
+      "help": "The language of the texts. The speech is the one on your CD.",
+      "choices": [
+        { "label": "The system's", "args": [] },
+        { "label": "English", "args": ["--lang", "E"] },
+        { "label": "Italiano", "args": ["--lang", "I"] },
+        { "label": "Français", "args": ["--lang", "F"] },
+        { "label": "Deutsch", "args": ["--lang", "G"] },
+        { "label": "Español", "args": ["--lang", "S"] },
+        { "label": "日本語", "args": ["--lang", "J"] }
+      ]
+    },
+    {
+      "id": "subtitles", "label": "Movie Subtitles", "in": "args",
+      "help": "Automatic: on when the texts aren't in English. F1 or LB switches them during a movie.",
+      "choices": [
+        { "label": "Automatic", "args": [] },
+        { "label": "On", "args": ["--subtitles", "on"] },
+        { "label": "Off", "args": ["--subtitles", "off"] }
+      ]
+    },
+    {
+      "id": "fullscreen", "label": "Window Mode",
+      "help": "F11 or Alt+Enter switches while you play. On the Steam Deck and in Big Picture mode it's always full screen.",
+      "choices": [
+        { "label": "Window", "set": { "fullscreen": "0" } },
+        { "label": "Full screen", "set": { "fullscreen": "1" } }
+      ],
+      "defaults": { "fullscreen": "0" }
+    },
+    {
+      "id": "volume", "label": "Volume",
+      "slider": { "key": "volume", "min": 0, "max": 100, "step": 5, "format": "%.0f" },
+      "defaults": { "volume": "100" }
+    },
+    {
+      "id": "sound", "label": "Sound", "in": "args", "advanced": true,
+      "help": "A save state made with sound off loads only with sound off, and the other way round.",
+      "choices": [
+        { "label": "On", "args": [] },
+        { "label": "Off", "args": ["--nosound"] }
+      ]
+    }
+  ],
+  "folders": {
+    "game": [{ "path": "{data}/game" }],
+    "saves": [{ "path": "{data}/stati" }],
+    "logs": [{ "path": "{data}" }]
+  },
+  "actions": [
+    { "id": "saves", "label": "Save States", "help": "The 9 save state slots, with their pictures.", "open": "saves" }
+  ],
+  "system": {
+    "windows": { "version": "10" }
+  }
+}

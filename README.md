@@ -1,5 +1,7 @@
 # arcadeltempo — Ark of Time (1997) on today's systems
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 **[Italiano](#italiano)** · **[English](#english)**
 
 Porting amatoriale e non ufficiale di **Ark of Time**, l'avventura grafica sviluppata in Italia da Trecision
@@ -84,6 +86,10 @@ Il programma ha bisogno di **tutti i file del CD** in una cartella (`AOT.EX_`, `
 
 Le versioni pronte si scaricano dalla pagina **[Releases](https://github.com/smurfxx/arcadeltempo/releases)**:
 `ArkOfTime-windows-x86_64.zip` per Windows, `ArkOfTime-linux-x86_64.tar.gz` per Linux e Steam Deck.
+
+Con [RecompLauncher](https://recomplauncher.com) basta scegliere l'immagine del CD (ISO, BIN/CUE, NRG, MDF, IMG) o
+la cartella con i suoi file: il launcher installa il gioco, ne copia i file e lo avvia, con lingua, sottotitoli,
+schermo intero e volume nella pagina del gioco. I salvataggi stanno allora nella cartella del gioco (`recompdata`).
 
 #### Windows
 
@@ -316,6 +322,10 @@ The program needs **all the files of the CD** in one folder (`AOT.EX_`, `AOTS.TA
 
 Ready-made versions are on the **[Releases](https://github.com/smurfxx/arcadeltempo/releases)** page:
 `ArkOfTime-windows-x86_64.zip` for Windows, `ArkOfTime-linux-x86_64.tar.gz` for Linux and Steam Deck.
+
+With [RecompLauncher](https://recomplauncher.com) you only pick the CD image (ISO, BIN/CUE, NRG, MDF, IMG) or the
+folder with its files: the launcher installs the game, copies its files and starts it, with language, subtitles,
+full screen and volume on the game's page. Saves are then kept in the game's folder (`recompdata`).
 
 #### Windows
 

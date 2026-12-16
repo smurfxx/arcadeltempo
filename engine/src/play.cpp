@@ -4,6 +4,7 @@
 //
 //   aotplay [GAME_DIR] [--save DIR] [--scale N] [--fullscreen] [--lang E|I|F|G|S|J] [--subtitles on|off] [--nosound]
 //           [--seconds S --screenshot FILE.bmp]
+//   aotplay --prepare --game=COPY --out FOLDER      (setup step for launchers: see prepare.h)
 //
 // Without GAME_DIR the game is looked for in the current folder and in "gioco" or "game" next to
 // the program; when it is not there a window says what to do.
@@ -20,6 +21,9 @@
 // Volume and full screen are remembered in <save folder>/aotplay.cfg.
 // Game controllers work too (see pad.h): sticks for the pointer, A / B for the mouse buttons,
 // Start for the menu. On a Steam Deck (or in Steam's gaming mode) the game starts in full screen.
+//
+// Under RecompLauncher (RECOMPLAUNCHER_DATA set) saves and settings go to that folder when --save is
+// not given, and RECOMPLAUNCHER_MODE=bigpicture starts in full screen (not stored in the settings).
 //
 // --seconds/--screenshot run without a window for S seconds of emulated time and
 // save the last screen (for tests).
@@ -42,6 +46,7 @@
 #include "bytes.h"
 #include "fsutil.h"
 #include "pad.h"
+#include "prepare.h"
 #include "ui/font.h"
 #include "ui/menu.h"
 #include "vm/cpu.h"
@@ -355,6 +360,8 @@ struct Game {
 }  // namespace
 
 int main(int argc, char** argv) {
+    for (int i = 1; i < argc; i++)
+        if (std::strcmp(argv[i], "--prepare") == 0) return runPrepare(argc, argv);
     std::string root, saveDir, shot;
     int scale = 0;  // 0: as large as fits
     bool fullscreen = false;
@@ -374,6 +381,9 @@ int main(int argc, char** argv) {
         else if (a == "--subtitles" && i + 1 < argc) subtitles = std::string(argv[++i]) == "on" ? 1 : 0;
         else root = a;
     }
+    // RecompLauncher keeps everything the game writes in the game's own data folder
+    const char* launcherData = std::getenv("RECOMPLAUNCHER_DATA");
+    if (saveDir.empty() && launcherData && *launcherData) saveDir = launcherData;
     if (saveDir.empty()) saveDir = defaultSaveDir();
 #ifdef _WIN32
     if (seconds <= 0) {  // no console on Windows: the messages go to <save folder>/aotplay.log
@@ -434,6 +444,8 @@ int main(int argc, char** argv) {
     else fullscreen = settings.fullscreen;
     const bool handheld = pad::handheld();
     if (handheld) fullscreen = true;  // Steam Deck: always the whole screen (not stored in the settings)
+    const char* launcherMode = std::getenv("RECOMPLAUNCHER_MODE");
+    if (launcherMode && std::strcmp(launcherMode, "bigpicture") == 0) fullscreen = true;  // played with a controller
     // once there, the start card is not shown any more
     const std::string seenMark = (std::filesystem::path(saveDir) / "avvertenze-lette").string();
 

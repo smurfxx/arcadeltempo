@@ -70,6 +70,7 @@ Android è previsto: i file vengono letti con `SDL_RWops`, che su Android funzio
 ```
 aotplay [CARTELLA_DEL_GIOCO] [--save CARTELLA] [--scale N] [--fullscreen] [--lang E|I|F|G|S|J] [--subtitles on|off]
         [--nosound] [--seconds S --screenshot FILE.bmp]
+aotplay --prepare --game=COPIA --out CARTELLA
 ```
 
 Avvia `AOT.EX_` della copia del gioco nell'interprete x86, con DOS, DOS/4GW, BIOS, VESA, mouse, tastiera, timer
@@ -77,6 +78,15 @@ e audio Miles emulati in C++ (vedi sotto). Si gioca con mouse e tastiera come in
 I file che il gioco crea (salvataggi, `AOT.INI`) vanno nella cartella delle preferenze dell'utente
 (`%APPDATA%\arcadeltempo\ArkOfTime` su Windows) o in quella indicata con `--save`: la cartella del gioco viene solo letta.
 `--seconds` esegue S secondi di gioco senza finestra e salva l'ultima schermata (per i test).
+
+`--prepare` è il passo di preparazione per i launcher (RecompLauncher: vedi `recomplauncher.json` nella radice del
+repository), in `src/prepare.cpp`: senza finestra e senza chiedere niente copia in CARTELLA i file del CD, da
+un'immagine (ISO, BIN o il suo CUE, NRG, MDF, IMG: la stessa lettura di `cdimage.py`) o da una cartella, e stampa
+righe `progress 0.40 Testo`. Una copia che non è Ark of Time finisce con `wrong-input game <motivo>`. Il file
+`arcadeltempo-copy.txt` in CARTELLA, scritto per ultimo, dice da quale copia viene: se è già quella (o se `--game`
+manca e la copia c'è) stampa `progress 1 Already built` e non fa niente. Con `RECOMPLAUNCHER_DATA` impostata e
+senza `--save`, salvataggi e impostazioni vanno in quella cartella; con `RECOMPLAUNCHER_MODE=bigpicture` il gioco
+parte a tutto schermo (senza salvarlo nelle impostazioni).
 Confronto con l'originale in DOSBox 0.74-3 (installato da `INSTALL.EXE`, Sound Blaster 16): stesso filmato,
 sottotitoli spenti con l'audio e accesi da F1, stesso dialogo iniziale con Kendal dopo Esc; il puntatore si usa solo
 alla fine di quel dialogo (circa 2 minuti), poi i nomi degli oggetti compaiono al passaggio. L'installatore scrive
